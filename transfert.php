@@ -88,7 +88,7 @@ require_once 'includes/header.php';
 ?>
 
 <div class="d-flex justify-content-between align-items-center pt-3 pb-2 mb-4 border-bottom">
-    <h1 class="h2 fw-bold text-etasi-dark"><i class="bi bi-arrow-left-right me-2 text-etasi-gold"></i>Transfert Inter-Sites</h1>
+    <h1 class="h2 fw-bold text-etasi-dark"><i class="bi bi-arrow-left-right me-2 text-emerald"></i>Transfert Inter-Sites</h1>
     <a href="stock.php" class="btn btn-outline-dark fw-bold px-3"><i class="bi bi-box-seam me-2"></i>RETOUR AUX STOCKS</a>
 </div>
 
@@ -97,7 +97,7 @@ require_once 'includes/header.php';
         <div class="card border-0 shadow-lg overflow-hidden" style="border-radius: 24px;">
             <div class="card-header bg-etasi-dark text-white py-4 px-4 border-0">
                 <div class="d-flex align-items-center">
-                    <div class="bg-etasi-gold text-etasi-dark rounded-circle p-2 me-3 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px;">
+                    <div class="bg-emerald text-white rounded-circle p-2 me-3 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px;">
                         <i class="bi bi-arrow-left-right fs-5"></i>
                     </div>
                     <div>
@@ -113,8 +113,8 @@ require_once 'includes/header.php';
                     <div class="row g-3">
                         <!-- SOURCE -->
                         <div class="col-md-6">
-                            <div class="p-3 rounded-3 bg-light border-start border-4 border-warning h-100">
-                                <label class="small fw-bold text-etasi-dark mb-2 d-block text-uppercase" style="font-size: 0.65rem;">SITE SOURCE (DÉPART)</label>
+                            <div class="p-3 rounded-3 bg-light border-start border-4 border-emerald h-100">
+                                <label class="small fw-bold text-emerald mb-2 d-block text-uppercase" style="font-size: 0.65rem;">SITE SOURCE (DÉPART)</label>
                                 <select class="form-select form-select-sm border-0 shadow-sm" id="source_site" required onchange="updateArticles()">
                                     <option value="">Origine...</option>
                                     <?php foreach ($sites as $site): ?>
@@ -127,7 +127,7 @@ require_once 'includes/header.php';
                         <!-- DESTINATION -->
                         <div class="col-md-6">
                             <div class="p-3 rounded-3 bg-light border-start border-4 border-primary h-100">
-                                <label class="small fw-bold text-etasi-royal mb-2 d-block text-uppercase" style="font-size: 0.65rem;">SITE DESTINATION (ARRIVÉE)</label>
+                                <label class="small fw-bold text-primary mb-2 d-block text-uppercase" style="font-size: 0.65rem;">SITE DESTINATION (ARRIVÉE)</label>
                                 <select name="dest_site_id" class="form-select form-select-sm border-0 shadow-sm" required>
                                     <option value="">Destination...</option>
                                     <?php foreach ($sites as $site): ?>
@@ -157,9 +157,9 @@ require_once 'includes/header.php';
 
                         <div class="col-12">
                             <div class="alert bg-light border-0 rounded-3 p-3 d-flex align-items-start mb-0">
-                                <i class="bi bi-info-circle-fill text-primary fs-5 me-2"></i>
+                                <i class="bi bi-info-circle-fill text-emerald fs-5 me-2"></i>
                                 <div style="font-size: 0.75rem;">
-                                    <span class="fw-bold text-primary d-block mb-1">Règle de Gestion</span>
+                                    <span class="fw-bold text-emerald d-block mb-1">Règle de Gestion</span>
                                     L'identification se fait par le <strong>Code Article</strong>. Le stock sera déduit de la source et ajouté à la destination instantanément.
                                 </div>
                             </div>
@@ -167,7 +167,7 @@ require_once 'includes/header.php';
                     </div>
 
                     <div class="mt-4">
-                        <button type="submit" class="btn btn-primary w-100 py-2 fw-bold shadow-sm">
+                        <button type="submit" class="btn bg-emerald text-white w-100 py-2 fw-bold shadow-sm">
                             <i class="bi bi-arrow-left-right me-2"></i> CONFIRMER LE TRANSFERT
                         </button>
                     </div>
@@ -178,6 +178,9 @@ require_once 'includes/header.php';
 </div>
 
 <style>
+    .bg-emerald { background-color: var(--etasi-emerald) !important; }
+    .text-emerald { color: var(--etasi-emerald) !important; }
+    .border-emerald { border-color: var(--etasi-emerald) !important; }
     .bg-primary-subtle { background-color: #e0e7ff; }
     .form-select-lg, .form-control-lg { font-size: 1rem; }
     .form-label { letter-spacing: 0.5px; }
@@ -220,7 +223,7 @@ function updateMaxQty() {
     if (selectedOption && selectedOption.dataset.stock) {
         const stock = selectedOption.dataset.stock;
         qtyInput.max = stock;
-        stockInfo.innerHTML = `<span class="badge bg-info">Stock disponible: ${stock}</span>`;
+        stockInfo.innerHTML = `<span class="badge bg-emerald">Stock disponible: ${stock}</span>`;
     } else {
         stockInfo.innerHTML = '';
     }

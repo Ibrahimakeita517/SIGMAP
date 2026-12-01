@@ -19,9 +19,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $fournisseur = $_POST['fournisseur'] ?? '';
                 $montant = !empty($_POST['montant']) ? floatval($_POST['montant']) : 0;
                 $po_location_id = !empty($_POST['location_id']) ? intval($_POST['location_id']) : ($location_id ?: null);
+                $machine_id = !empty($_POST['machine_id']) ? intval($_POST['machine_id']) : null;
+                $nature = $_POST['nature_depense'] ?? 'PIÈCES';
+                $ids_articles = $_POST['ids_articles_lies'] ?? null;
 
-                $stmt = $pdo->prepare("INSERT INTO purchase_orders (admin_id, location_id, numero_da, objet, fournisseur, montant_total_ht, statut) VALUES (?, ?, ?, ?, ?, ?, 'EN_ATTENTE')");
-                $stmt->execute([$user_id, $po_location_id, $numero_da, $objet, $fournisseur, $montant]);
+                $stmt = $pdo->prepare("INSERT INTO purchase_orders (admin_id, location_id, machine_id, nature_depense, numero_da, objet, ids_articles_lies, fournisseur, montant_total_ht, statut) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'EN_ATTENTE')");
+                $stmt->execute([$user_id, $po_location_id, $machine_id, $nature, $numero_da, $objet, $ids_articles, $fournisseur, $montant]);
+
+                $po_id = $pdo->lastInsertId();
+
+                // --- DÉCLENCHEMENT DU WORKFLOW D'APPROBATION ---
+                // On cherche un circuit actif pour les DA dont le montant correspond
+                $stmt_wf = $pdo->prepare("
+                    SELECT id FROM approval_workflows
+                    WHERE admin_id = ? AND objet_concerne = 'Demande d\'achat'
+                    AND statut = 'ACTIF'
+                    AND (
+                        (montant_min <= ? AND montant_max >= ?)
+                        OR (montant_min <= ? AND montant_max = 0)
+                    )
+                    LIMIT 1
+                ");
+                $stmt_wf->execute([$admin_id ?: $user_id, $montant, $montant, $montant]);
+                $wf = $stmt_wf->fetch();
+
+                if ($wf) {
+                    $stmt_ins = $pdo->prepare("
+                        INSERT INTO approval_instances (workflow_id, document_type, document_id, statut_actuel, etape_actuelle)
+                        VALUES (?, 'DA', ?, 'EN_ATTENTE', 1)
+                    ");
+                    $stmt_ins->execute([$wf['id'], $po_id]);
+                }
+                // --- FIN DÉCLENCHEMENT WORKFLOW ---
                 break;
 
             case 'update_statut':
@@ -30,11 +59,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $numero_bc = $_POST['numero_bc'] ?? null;
 
                 // Ownership check
-                $check_stmt = $pdo->prepare("SELECT id FROM purchase_orders WHERE id = ? AND " . get_isolation_sql());
+                $check_stmt = $pdo->prepare("SELECT statut FROM purchase_orders WHERE id = ? AND " . get_isolation_sql());
                 $check_stmt->execute([$po_id]);
-                if (!$check_stmt->fetch()) {
+                $current_po = $check_stmt->fetch();
+
+                if (!$current_po) {
                     die("Accès non autorisé à cette commande.");
                 }
+
+                // --- BLOCAGE SÉCURITÉ WORKFLOW ---
+                // Si on essaie de passer en 'COMMANDÉ', la DA doit être 'APPROUVÉ'
+                if ($nouveau_statut === 'COMMANDÉ' && $current_po['statut'] !== 'APPROUVÉ') {
+                    // On vérifie si un workflow existe et s'il est terminé
+                    $stmt_check_wf = $pdo->prepare("SELECT statut_actuel FROM approval_instances WHERE document_type = 'DA' AND document_id = ?");
+                    $stmt_check_wf->execute([$po_id]);
+                    $wf_inst = $stmt_check_wf->fetch();
+
+                    if ($wf_inst && $wf_inst['statut_actuel'] !== 'APPROUVÉ') {
+                        header('Location: achats.php?error=wf_pending');
+                        exit;
+                    }
+                }
+                // --- FIN BLOCAGE ---
 
                 $sql = "UPDATE purchase_orders SET statut = ?";
                 $params = [$nouveau_statut];
@@ -47,6 +93,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $stmt = $pdo->prepare($sql);
                 $stmt->execute($params);
+
+                // --- MISE À JOUR AUTOMATIQUE DU BUDGET ---
+                $stmt_po = $pdo->prepare("SELECT admin_id, location_id, YEAR(date_creation) as exercice FROM purchase_orders WHERE id = ?");
+                $stmt_po->execute([$po_id]);
+                $po_data = $stmt_po->fetch();
+
+                if ($po_data) {
+                    $admin_id = $po_data['admin_id'];
+                    $loc_id = $po_data['location_id'];
+                    $exercice = (string)$po_data['exercice'];
+
+                    // Calcul des totaux par statut
+                    $stmt_sums = $pdo->prepare("
+                        SELECT
+                            SUM(CASE WHEN statut = 'COMMANDÉ' THEN montant_total_ht ELSE 0 END) as total_engage,
+                            SUM(CASE WHEN statut = 'LIVRÉ' THEN montant_total_ht ELSE 0 END) as total_consomme
+                        FROM purchase_orders
+                        WHERE admin_id = ? AND (location_id = ? OR (? IS NULL AND location_id IS NULL)) AND YEAR(date_creation) = ?
+                        AND statut IN ('COMMANDÉ', 'LIVRÉ')
+                    ");
+                    $stmt_sums->execute([$admin_id, $loc_id, $loc_id, $exercice]);
+                    $sums = $stmt_sums->fetch();
+
+                    // Mise à jour de la table budgets
+                    $stmt_upd = $pdo->prepare("
+                        UPDATE budgets
+                        SET montant_engage = ?, montant_consomme = ?
+                        WHERE admin_id = ? AND (location_id = ? OR (? IS NULL AND location_id IS NULL)) AND exercice_fiscal = ?
+                    ");
+                    $stmt_upd->execute([
+                        $sums['total_engage'] ?? 0,
+                        $sums['total_consomme'] ?? 0,
+                        $admin_id,
+                        $loc_id,
+                        $loc_id,
+                        $exercice
+                    ]);
+                }
+                // --- FIN MISE À JOUR BUDGET ---
                 break;
         }
         header('Location: achats.php?success=1');
@@ -64,6 +149,11 @@ $filter_status = $_GET['status'] ?? '';
 $stmt_locs = $pdo->prepare("SELECT * FROM locations WHERE admin_id = ? AND " . get_isolation_sql('locations') . " ORDER BY nom_location");
 $stmt_locs->execute([$active_site_id]);
 $locations = $stmt_locs->fetchAll();
+
+// Machines pour le formulaire
+$stmt_mach = $pdo->prepare("SELECT id, code_engin, designation FROM machines WHERE admin_id = ? AND " . get_isolation_sql('machines') . " ORDER BY code_engin");
+$stmt_mach->execute([$active_site_id]);
+$machines_list = $stmt_mach->fetchAll();
 
 // Budgets
 $stmt_budgets = $pdo->prepare("SELECT b.*, l.nom_location FROM budgets b LEFT JOIN locations l ON b.location_id = l.id WHERE b.admin_id = ? AND " . get_isolation_sql('b'));
@@ -106,33 +196,42 @@ require_once 'includes/header.php';
     <div class="px-4 py-3 bg-transparent">
         <div class="d-flex justify-content-between align-items-end">
             <div>
-                <small class="text-warning fw-bold text-uppercase" style="letter-spacing: 1.5px; font-size: 0.65rem;">DOMAINE 3 — FINANCE & APPROVISIONNEMENT</small>
-                <h2 class="fw-bold text-etasi-dark mb-0 mt-1" style="font-size: 1.8rem; color: #1e293b;">Budgets et Commandes (DA/BC)</h2>
+                <small class="text-emerald fw-bold text-uppercase" style="letter-spacing: 1.5px; font-size: 0.65rem;">DOMAINE 4 — FINANCE</small>
+                <h2 class="fw-bold text-etasi-dark mb-0 mt-1" style="font-size: 1.8rem; color: #1e293b;">Gestion des Achats</h2>
             </div>
             <div class="text-end d-none d-md-block">
-                <small class="text-muted" style="font-size: 0.75rem;">Suivi des engagements financiers et du cycle de vie des achats.</small>
+                <small class="text-muted" style="font-size: 0.75rem;">Cycle complet : Demandes, Approbations et Commandes.</small>
             </div>
         </div>
     </div>
 
     <div class="px-4 pb-4">
+        <!-- TABS NAVIGATION -->
+        <div class="d-flex gap-2 mb-4">
+            <a href="achats.php" class="btn btn-sm btn-emerald text-white px-4 fw-bold shadow-sm">
+                <i class="bi bi-file-earmark-text me-2"></i>1. DEMANDES & COMMANDES
+            </a>
+            <a href="fournisseurs.php" class="btn btn-sm btn-white border px-4 fw-bold shadow-sm text-muted">
+                <i class="bi bi-shop me-2"></i>2. FOURNISSEURS
+            </a>
+        </div>
         <!-- SECTION BUDGETS -->
         <div class="row mb-4">
             <?php foreach ($budgets as $b):
                 $pct = ($b['montant_alloue'] > 0) ? round(($b['montant_consomme'] / $b['montant_alloue']) * 100) : 0;
-                $color = 'primary';
-                if ($pct > 80) $color = 'warning';
-                if ($pct > 95) $color = 'danger';
+                $color = 'emerald';
+                if ($pct > 80) $color = 'gold';
+                if ($pct > 95) $color = 'rose';
             ?>
             <div class="col-md-3 mb-3">
-                <div class="card border-0 shadow-sm" style="border-left: 4px solid var(--bs-<?= $color ?>); border-radius: 8px;">
+                <div class="card border-0 shadow-sm" style="border-left: 4px solid var(--etasi-<?= $color ?>); border-radius: 8px;">
                     <div class="card-body p-3">
                         <div class="d-flex justify-content-between align-items-start mb-2">
                             <div>
                                 <h6 class="fw-bold text-etasi-dark mb-0" style="font-size: 0.85rem;"><?= htmlspecialchars($b['nom_location'] ?: 'SITE GLOBAL') ?></h6>
                                 <small class="text-muted text-uppercase fw-bold" style="font-size: 0.55rem;">EXERCICE <?= $b['exercice_fiscal'] ?></small>
                             </div>
-                            <span class="badge bg-<?= $color ?> bg-opacity-10 text-<?= $color ?> fw-bold" style="font-size: 0.65rem;"><?= $pct ?>%</span>
+                            <span class="badge bg-<?= $color ?>-subtle text-<?= $color ?> fw-bold" style="font-size: 0.65rem;"><?= $pct ?>%</span>
                         </div>
                         <div class="progress mb-3" style="height: 4px; background-color: #e2e8f0;">
                             <div class="progress-bar bg-<?= $color ?>" role="progressbar" style="width: <?= $pct ?>%"></div>
@@ -160,7 +259,7 @@ require_once 'includes/header.php';
                 <!-- ENTITÉ & TITRE -->
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <div class="d-flex align-items-center">
-                        <span class="badge bg-warning text-dark me-3 fw-bold px-2 py-1" style="font-size: 0.75rem; border-radius: 4px;">ENTITÉ 3-1</span>
+                        <span class="badge bg-emerald text-white me-3 fw-bold px-2 py-1" style="font-size: 0.75rem; border-radius: 4px;">ENTITÉ 3-1</span>
                         <h5 class="mb-0 fw-bold text-etasi-dark" style="font-size: 1rem;">Suivi des Demandes d'Achat & BC</h5>
                     </div>
                     <div class="d-flex align-items-center gap-3 text-muted" style="font-size: 0.7rem;">
@@ -179,7 +278,7 @@ require_once 'includes/header.php';
                             </ol>
                         </nav>
                         <div class="input-group input-group-sm" style="width: 220px;">
-                            <input type="text" class="form-control bg-light border-end-0" placeholder="Rechercher..." id="searchInp" value="<?= htmlspecialchars($search) ?>">
+                            <input type="text" class="form-control bg-light border-end-0" placeholder="Rechercher..." id="searchInp" value="<?= htmlspecialchars($search) ?>" onkeyup="if(event.key==='Enter') window.location.href='achats.php?q='+this.value">
                             <span class="input-group-text bg-light border-start-0 text-muted"><i class="bi bi-search"></i></span>
                         </div>
                     </div>
@@ -239,11 +338,11 @@ require_once 'includes/header.php';
                             <?php foreach ($orders as $po):
                                 $status_badge = 'secondary';
                                 switch($po['statut']) {
-                                    case 'EN_ATTENTE': $status_badge = 'warning'; break;
-                                    case 'APPROUVÉ': $status_badge = 'info'; break;
+                                    case 'EN_ATTENTE': $status_badge = 'gold'; break;
+                                    case 'APPROUVÉ': $status_badge = 'emerald'; break;
                                     case 'COMMANDÉ': $status_badge = 'primary'; break;
-                                    case 'LIVRÉ': $status_badge = 'success'; break;
-                                    case 'ANNULÉ': $status_badge = 'danger'; break;
+                                    case 'LIVRÉ': $status_badge = 'emerald'; break;
+                                    case 'ANNULÉ': $status_badge = 'rose'; break;
                                 }
                             ?>
                             <tr>
@@ -261,9 +360,19 @@ require_once 'includes/header.php';
                                 </td>
                                 <td class="text-center fw-bold text-dark"><?= htmlspecialchars($po['numero_bc'] ?: '-') ?></td>
                                 <td class="text-end pe-3">
-                                    <button class="btn btn-sm btn-light border" onclick="openPOUpdate(<?= $po['id'] ?>, '<?= $po['statut'] ?>', '<?= $po['numero_bc'] ?>')">
-                                        <i class="bi bi-pencil-square"></i>
-                                    </button>
+                                    <div class="btn-group">
+                                        <a href="achats_da_view.php?id=<?= $po['id'] ?>" class="btn btn-sm btn-light border">
+                                            <i class="bi bi-eye"></i>
+                                        </a>
+                                        <?php if ($po['statut'] === 'COMMANDÉ'): ?>
+                                            <a href="achats_reception.php?id=<?= $po['id'] ?>" class="btn btn-sm btn-emerald text-white border-0 ms-1">
+                                                <i class="bi bi-box-seam"></i>
+                                            </a>
+                                        <?php endif; ?>
+                                        <button class="btn btn-sm btn-light border ms-1" onclick="openPOUpdate(<?= $po['id'] ?>, '<?= $po['statut'] ?>', '<?= $po['numero_bc'] ?>')">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                             <?php endforeach; ?>
@@ -283,22 +392,24 @@ require_once 'includes/header.php';
 
 <style>
     .text-etasi-dark { color: #0f172a; }
+    .text-emerald { color: var(--etasi-emerald) !important; }
+    .text-rose { color: var(--etasi-rose) !important; }
+    .text-gold { color: var(--etasi-gold) !important; }
+    .bg-emerald { background-color: var(--etasi-emerald) !important; }
+    .bg-rose { background-color: var(--etasi-rose) !important; }
+    .bg-gold { background-color: var(--etasi-gold) !important; }
+    .bg-emerald-subtle { background-color: rgba(16, 185, 129, 0.1) !important; }
+    .bg-rose-subtle { background-color: rgba(244, 63, 94, 0.1) !important; }
+    .bg-gold-subtle { background-color: rgba(245, 158, 11, 0.1) !important; }
+    .border-emerald { border-color: var(--etasi-emerald) !important; }
+    .border-rose { border-color: var(--etasi-rose) !important; }
+    .border-gold { border-color: var(--etasi-gold) !important; }
+
     .table-hover tbody tr:hover { background-color: #f8fafc !important; }
-    .bg-warning-subtle { background-color: #fef3c7 !important; }
-    .bg-info-subtle { background-color: #e0f2fe !important; }
+
     .bg-primary-subtle { background-color: #dbeafe !important; }
-    .bg-success-subtle { background-color: #dcfce7 !important; }
-    .bg-danger-subtle { background-color: #fee2e2 !important; }
-    .text-warning { color: #d97706 !important; }
-    .text-info { color: #0891b2 !important; }
     .text-primary { color: #2563eb !important; }
-    .text-success { color: #059669 !important; }
-    .text-danger { color: #dc2626 !important; }
-    .border-warning { border-color: #fcd34d !important; }
-    .border-info { border-color: #7dd3fc !important; }
     .border-primary { border-color: #93c5fd !important; }
-    .border-success { border-color: #86efac !important; }
-    .border-danger { border-color: #fca5a5 !important; }
 </style>
 
 <!-- MODAL ADD DA -->
@@ -311,10 +422,31 @@ require_once 'includes/header.php';
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-3">
+                <?php if (isset($_GET['from_alerts']) && isset($_GET['items'])):
+                    $items_ids = explode(',', $_GET['items']);
+                    $placeholders = implode(',', array_fill(0, count($items_ids), '?'));
+                    $stmt_prefill = $pdo->prepare("SELECT a.id, a.designation, a.code_article, a.prix_unitaire, (a.point_commande * 2 - a.stock_actuel) as qte_suggeree
+                                                  FROM articles a WHERE a.id IN ($placeholders)");
+                    $stmt_prefill->execute($items_ids);
+                    $prefill_articles = $stmt_prefill->fetchAll();
+
+                    $total_estim = 0;
+                    $art_names = [];
+                    foreach($prefill_articles as $pa) {
+                        $total_estim += ($pa['prix_unitaire'] * max(1, $pa['qte_suggeree']));
+                        $art_names[] = $pa['code_article'];
+                    }
+                ?>
+                <div class="alert alert-info py-2 small mb-3">
+                    <i class="bi bi-info-circle-fill me-2"></i> Pré-rempli depuis les alertes stock (<?= count($prefill_articles) ?> articles).
+                </div>
+                <input type="hidden" name="ids_articles_lies" value="<?= htmlspecialchars($_GET['items']) ?>">
+                <?php endif; ?>
+
                 <div class="row g-2">
                     <div class="col-6">
                         <label class="small fw-bold text-muted text-uppercase">Référence DA</label>
-                        <input type="text" name="numero_da" class="form-control form-control-sm" required placeholder="DA-2024-XXX">
+                        <input type="text" name="numero_da" class="form-control form-control-sm" required placeholder="DA-2024-XXX" value="<?= isset($_GET['from_alerts']) ? 'DA-AUTO-'.date('ymdHi') : '' ?>">
                     </div>
                     <div class="col-6">
                         <label class="small fw-bold text-muted text-uppercase">Localisation / Fosse</label>
@@ -325,9 +457,27 @@ require_once 'includes/header.php';
                             <?php endforeach; ?>
                         </select>
                     </div>
+                    <div class="col-6">
+                        <label class="small fw-bold text-muted text-uppercase">Machine Concernée</label>
+                        <select name="machine_id" class="form-select form-select-sm">
+                            <option value="">(Non spécifique)</option>
+                            <?php foreach ($machines_list as $m): ?>
+                                <option value="<?= $m['id'] ?>"><?= htmlspecialchars($m['code_engin']) ?> - <?= htmlspecialchars($m['designation']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="small fw-bold text-muted text-uppercase">Nature Dépense</label>
+                        <select name="nature_depense" class="form-select form-select-sm">
+                            <option value="PIÈCES">Pièces</option>
+                            <option value="MAIN_DOEUVRE">Main-d'œuvre</option>
+                            <option value="PRESTATAIRES">Prestataires</option>
+                            <option value="CONSOMMABLES">Consommables</option>
+                        </select>
+                    </div>
                     <div class="col-12">
                         <label class="small fw-bold text-muted text-uppercase">Objet de la commande</label>
-                        <input type="text" name="objet" class="form-control form-control-sm" required placeholder="Ex: Pneumatiques 777D (4 unités)">
+                        <input type="text" name="objet" class="form-control form-control-sm" required placeholder="Ex: Pneumatiques 777D (4 unités)" value="<?= isset($art_names) ? 'Réappro : '.implode(', ', array_slice($art_names, 0, 3)).(count($art_names)>3 ? '...' : '') : '' ?>">
                     </div>
                     <div class="col-7">
                         <label class="small fw-bold text-muted text-uppercase">Fournisseur pressenti</label>
@@ -335,12 +485,12 @@ require_once 'includes/header.php';
                     </div>
                     <div class="col-5">
                         <label class="small fw-bold text-muted text-uppercase">Montant Estimé HT ($)</label>
-                        <input type="number" step="0.01" name="montant" class="form-control form-control-sm" required>
+                        <input type="number" step="0.01" name="montant" class="form-control form-control-sm" required value="<?= $total_estim ?? '' ?>">
                     </div>
                 </div>
             </div>
             <div class="modal-footer border-0 p-3">
-                <button type="submit" class="btn btn-primary w-100 fw-bold py-2">SOUMETTRE LA DEMANDE</button>
+                <button type="submit" class="btn bg-emerald text-white w-100 fw-bold py-2">SOUMETTRE LA DEMANDE</button>
             </div>
         </form>
     </div>
@@ -400,6 +550,12 @@ function openPOUpdate(id, statut, bc) {
 
     new bootstrap.Modal(document.getElementById('modalUpdatePO')).show();
 }
+
+<?php if (isset($_GET['from_alerts'])): ?>
+document.addEventListener('DOMContentLoaded', function() {
+    new bootstrap.Modal(document.getElementById('modalAddPO')).show();
+});
+<?php endif; ?>
 </script>
 
 <?php require_once 'includes/footer.php'; ?>

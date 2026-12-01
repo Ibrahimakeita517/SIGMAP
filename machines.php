@@ -3,7 +3,7 @@ require_once 'includes/auth.php';
 require_once 'config/db.php';
 
 $user_id = $_SESSION['user_id'];
-$is_superadmin = (isset($_SESSION['role']) && $_SESSION['role'] === 'SUPERADMIN');
+$is_superadmin = (isset($_SESSION['role']) && $_SESSION['role'] === ROLE_SUPERADMIN);
 
 // FILTRES
 $search = $_GET['q'] ?? '';
@@ -130,16 +130,9 @@ if (!empty($filter_etat)) {
 }
 
 $query = "SELECT m.*, l.code_location, l.nom_location,
-          (SELECT COUNT(*) FROM work_orders wo WHERE wo.machine_id = m.id AND wo.statut != 'CLÔTURÉ') as ot_ouverts,
-          p.nom_plan as prochain_plan_nom,
-          (p.derniere_execution_index + p.recurrence) as prochain_seuil
+          (SELECT SUM(montant_total_ht) FROM purchase_orders WHERE machine_id = m.id AND statut = 'LIVRÉ') as total_reel
           FROM machines m
-          LEFT JOIN locations l ON m.location_id = l.id
-          LEFT JOIN maintenance_plans p ON p.id = (
-              SELECT p2.id FROM maintenance_plans p2
-              WHERE p2.machine_id = m.id AND p2.statut = 'ACTIF'
-              ORDER BY (p2.derniere_execution_index + p2.recurrence) ASC LIMIT 1
-          )";
+          LEFT JOIN locations l ON m.location_id = l.id";
 
 if (!empty($conditions)) {
     $query .= " WHERE " . implode(" AND ", $conditions);
@@ -151,27 +144,50 @@ $stmt->execute($params);
 $machines = $stmt->fetchAll();
 
 $available_locations = $pdo->query("SELECT id, nom_location FROM locations WHERE " . get_isolation_sql('locations'))->fetchAll();
-$available_types = $pdo->query("SELECT DISTINCT type_engin FROM machines WHERE type_engin IS NOT NULL")->fetchAll(PDO::FETCH_COLUMN);
+$available_types = $pdo->query("SELECT DISTINCT type_engin FROM machines WHERE type_engin IS NOT NULL AND " . get_isolation_sql())->fetchAll(PDO::FETCH_COLUMN);
+
+// Calcul des KPIs
+$total_count = count($machines);
+$op_count = count(array_filter($machines, fn($m) => ($m['etat'] ?? 'OPÉRATIONNEL') === 'OPÉRATIONNEL'));
+$maint_count = count(array_filter($machines, fn($m) => ($m['etat'] ?? 'OPÉRATIONNEL') === 'MAINTENANCE'));
+$panne_count = count(array_filter($machines, fn($m) => ($m['etat'] ?? 'OPÉRATIONNEL') === 'EN PANNE'));
+$taux_dispo = $total_count > 0 ? round(($op_count / $total_count) * 100, 1) : 0;
 
 require_once 'includes/header.php';
 ?>
 
 <div class="mb-3">
-    <small class="text-uppercase fw-bold text-etasi-gold" style="letter-spacing: 2px; font-size: 0.65rem;">DOMAINE 2 · ÉQUIPEMENT</small>
+    <small class="text-uppercase fw-bold text-etasi-rose" style="letter-spacing: 2px; font-size: 0.65rem;">DOMAINE 2 · ÉQUIPEMENT</small>
     <div class="d-flex justify-content-between align-items-center">
-        <h2 class="fw-800 text-etasi-dark mb-0">Machines — équipement</h2>
+        <h2 class="fw-800 text-etasi-dark mb-0">Flotte — disponibilité opérationnelle</h2>
+        <div class="d-flex gap-2">
+            <div class="kpi-mini shadow-sm border rounded bg-white p-2 d-flex align-items-center gap-2" style="min-width: 120px;">
+                <div class="bg-etasi-emerald bg-opacity-10 text-etasi-emerald rounded p-1"><i class="bi bi-check-circle-fill"></i></div>
+                <div>
+                    <div class="text-muted text-uppercase fw-bold" style="font-size: 0.5rem;">DISPONIBILITÉ</div>
+                    <div class="fw-bold text-dark" style="font-size: 0.9rem;"><?= $taux_dispo ?>%</div>
+                </div>
+            </div>
+            <div class="kpi-mini shadow-sm border rounded bg-white p-2 d-flex align-items-center gap-2" style="min-width: 120px;">
+                <div class="bg-etasi-rose bg-opacity-10 text-etasi-rose rounded p-1"><i class="bi bi-exclamation-triangle-fill"></i></div>
+                <div>
+                    <div class="text-muted text-uppercase fw-bold" style="font-size: 0.5rem;">À L'ARRÊT</div>
+                    <div class="fw-bold text-dark" style="font-size: 0.9rem;"><?= $panne_count ?></div>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 
-<div class="card shadow-sm border-0 mb-4" style="border-radius: 8px; border-top: 4px solid var(--etasi-gold) !important;">
+<div class="card shadow-sm border-0 mb-4" style="border-radius: 8px; border-top: 4px solid var(--etasi-emerald) !important;">
     <div class="card-header bg-white py-2 px-3 border-bottom-0">
         <div class="d-flex justify-content-between align-items-center">
             <div class="d-flex align-items-center">
-                <span class="badge bg-warning text-dark me-2 fw-bold" style="font-size: 0.7rem; border-radius: 4px;">ENTITÉ 2-1</span>
-                <h6 class="mb-0 fw-bold text-etasi-dark small">Flotte — liste des machines</h6>
+                <span class="badge bg-etasi-emerald text-white me-2 fw-bold" style="font-size: 0.7rem; border-radius: 4px;">ENTITÉ 2-1</span>
+                <h6 class="mb-0 fw-bold text-etasi-dark small">Parc Engins — État de la flotte</h6>
             </div>
             <div class="d-flex align-items-center gap-2">
-                <small class="text-muted fw-semibold" style="font-size: 0.65rem;">Écran secondaire <strong>EQUIPMENT</strong> | Filtres : site, famille, statut</small>
+                <small class="text-muted fw-semibold" style="font-size: 0.65rem;">Écran principal <strong>FLEET_MONITOR</strong> | Focus : disponibilité</small>
             </div>
         </div>
     </div>
@@ -180,22 +196,21 @@ require_once 'includes/header.php';
         <form method="GET" class="bg-light p-2 border-top border-bottom d-flex justify-content-between align-items-center">
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-0" style="font-size: 0.75rem;">
-                    <li class="breadcrumb-item"><a href="index.php" class="text-decoration-none text-muted">Accueil</a></li>
-                    <li class="breadcrumb-item"><a href="#" class="text-decoration-none text-muted">Équipement</a></li>
-                    <li class="breadcrumb-item active fw-bold text-etasi-royal" aria-current="page">Machines</li>
+                    <li class="breadcrumb-item"><a href="site_dashboard.php" class="text-decoration-none text-muted">Accueil</a></li>
+                    <li class="breadcrumb-item active fw-bold text-etasi-royal" aria-current="page">Équipement</li>
                 </ol>
             </nav>
 
             <div class="d-flex gap-3 align-items-center">
                 <div class="d-flex flex-column" style="min-width: 150px;">
-                    <label class="text-muted mb-0" style="font-size: 0.6rem;">N° Parc / Compte analytique</label>
-                    <input type="text" name="q" class="form-control form-control-sm border-0 bg-transparent p-0 fw-bold" placeholder="Rechercher..." value="<?= htmlspecialchars($search) ?>" style="font-size: 0.75rem; box-shadow: none;" onchange="this.form.submit()">
+                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Recherche globale</label>
+                    <input type="text" name="q" class="form-control form-control-sm border-0 bg-transparent p-0 fw-bold" placeholder="Code, parc, série..." value="<?= htmlspecialchars($search) ?>" style="font-size: 0.75rem; box-shadow: none;" onchange="this.form.submit()">
                 </div>
 
                 <div class="d-flex flex-column" style="min-width: 100px;">
-                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Famille</label>
+                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Type engin</label>
                     <select name="type_engin" class="form-select form-select-sm border-0 bg-transparent p-0 fw-bold" style="font-size: 0.75rem; box-shadow: none;" onchange="this.form.submit()">
-                        <option value="">Toutes</option>
+                        <option value="">Tous</option>
                         <?php foreach($available_types as $type): ?>
                             <option value="<?= $type ?>" <?= $filter_type == $type ? 'selected' : '' ?>><?= $type ?></option>
                         <?php endforeach; ?>
@@ -203,9 +218,9 @@ require_once 'includes/header.php';
                 </div>
 
                 <div class="d-flex flex-column" style="min-width: 120px;">
-                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Site / localisation</label>
+                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Magasin / Zone</label>
                     <select name="location_id" class="form-select form-select-sm border-0 bg-transparent p-0 fw-bold" style="font-size: 0.75rem; box-shadow: none;" onchange="this.form.submit()">
-                        <option value="">Tous les sites</option>
+                        <option value="">Toutes zones</option>
                         <?php foreach($available_locations as $loc): ?>
                             <option value="<?= $loc['id'] ?>" <?= $filter_location == $loc['id'] ? 'selected' : '' ?>><?= htmlspecialchars($loc['nom_location']) ?></option>
                         <?php endforeach; ?>
@@ -213,94 +228,97 @@ require_once 'includes/header.php';
                 </div>
 
                 <div class="d-flex flex-column" style="min-width: 130px;">
-                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Statut opérationnel</label>
+                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Status</label>
                     <select name="etat" class="form-select form-select-sm border-0 bg-transparent p-0 fw-bold" style="font-size: 0.75rem; box-shadow: none;" onchange="this.form.submit()">
-                        <option value="">Tous les statuts</option>
+                        <option value="">Tous</option>
                         <option value="OPÉRATIONNEL" <?= $filter_etat == 'OPÉRATIONNEL' ? 'selected' : '' ?>>Opérationnel</option>
                         <option value="MAINTENANCE" <?= $filter_etat == 'MAINTENANCE' ? 'selected' : '' ?>>En atelier</option>
-                        <option value="EN PANNE" <?= $filter_etat == 'EN PANNE' ? 'selected' : '' ?>>En panne</option>
+                        <option value="EN PANNE" <?= $filter_etat == 'EN PANNE' ? 'selected' : '' ?>>A l'arrêt</option>
                     </select>
                 </div>
 
                 <div class="d-flex gap-2 ms-2">
-                    <button type="submit" class="btn btn-sm btn-light border fw-bold text-dark px-3"><i class="bi bi-funnel me-1"></i> Filtre</button>
-                    <button type="button" class="btn btn-sm btn-etasi-dark fw-bold text-white px-3" data-bs-toggle="modal" data-bs-target="#modalAddMachine">
-                        <i class="bi bi-plus-lg me-1"></i> Nouvelle machine
+                    <button type="submit" class="btn btn-sm btn-light border fw-bold text-dark px-3 shadow-sm">FILTRER</button>
+                    <?php if (!$is_superadmin): ?>
+                    <button type="button" class="btn btn-sm btn-dark fw-bold text-white px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalAddMachine">
+                        + NOUVEAU
                     </button>
-                    <div class="bg-primary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold" style="width: 30px; height: 30px; font-size: 0.7rem;">AD</div>
+                    <?php endif; ?>
                 </div>
             </div>
         </form>
 
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0" style="font-size: 0.75rem;">
-                <thead class="bg-light">
-                    <tr>
-                        <th class="ps-3 border-0 text-muted py-2" style="font-size: 0.65rem;">NUMÉRO DE PARC</th>
-                        <th class="border-0 text-muted py-2" style="font-size: 0.65rem;">DÉSIGNATION</th>
-                        <th class="border-0 text-muted py-2" style="font-size: 0.65rem;">FAMILLE</th>
-                        <th class="border-0 text-muted py-2" style="font-size: 0.65rem;">STATUT</th>
-                        <th class="border-0 text-muted py-2 text-end" style="font-size: 0.65rem;">COMPTEUR (H)</th>
-                        <th class="border-0 text-muted py-2 text-end" style="font-size: 0.65rem;">PROCHAIN PM</th>
-                        <th class="border-0 text-muted py-2 text-center" style="font-size: 0.65rem;">OT OUVERTS</th>
-                        <th class="pe-3 border-0 text-muted py-2" style="font-size: 0.65rem;">DISPO. 30 J</th>
+                <thead class="bg-light text-muted text-uppercase">
+                    <tr style="font-size: 0.65rem; letter-spacing: 0.5px;">
+                        <th class="ps-3 border-0 py-2">Code Engin</th>
+                        <th class="border-0 py-2">Désignation & Modèle</th>
+                        <th class="border-0 py-2">Localisation</th>
+                        <th class="border-0 py-2">État</th>
+                        <th class="border-0 py-2 text-end">Compteur</th>
+                        <th class="border-0 py-2 text-end">Dépenses (RÉEL)</th>
+                        <th class="pe-3 border-0 py-2" style="width: 120px;">Disponibilité</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($machines)): ?>
-                    <tr>
-                        <td colspan="8" class="text-center py-4 text-muted">Aucune machine trouvée</td>
-                    </tr>
+                    <tr><td colspan="7" class="text-center py-5 text-muted">Aucun équipement enregistré dans cette sélection.</td></tr>
                     <?php endif; ?>
                     <?php foreach ($machines as $m):
                         $etat = $m['etat'] ?? 'OPÉRATIONNEL';
-                        $status_label = 'En service';
-                        $status_class = 'status-green';
+                        $status_class = 'bg-etasi-emerald';
+                        $status_text = 'Opérationnel';
 
                         if ($etat == 'EN PANNE') {
-                            $status_label = 'Arrêtée';
-                            $status_class = 'status-red';
+                            $status_class = 'bg-etasi-rose';
+                            $status_text = 'A l\'arrêt';
                         } elseif ($etat == 'MAINTENANCE') {
-                            $status_label = 'En atelier';
-                            $status_class = 'status-blue';
+                            $status_class = 'bg-warning';
+                            $status_text = 'En atelier';
                         }
 
-                        // Fake availability for UI demo matching the screenshot
-                        $dispo_val = rand(70, 100);
-                        $dispo_color = '#38a169'; // Green
-                        if ($dispo_val < 90) $dispo_color = '#d69e2e'; // Orange
-                        if ($dispo_val < 80) $dispo_color = '#e53e3e'; // Red
+                        // Coût par heure
+                        $cph = ($m['heures_service'] > 0) ? ($m['total_reel'] ?? 0) / $m['heures_service'] : 0;
+
+                        // Disponibilité simulée pour l'UI, stabilisée par ID
+                        $seed = crc32($m['code_engin']);
+                        mt_srand($seed);
+                        $dispo_val = ($etat == 'OPÉRATIONNEL') ? mt_rand(92, 99) : ($etat == 'MAINTENANCE' ? mt_rand(40, 60) : 0);
+                        $dispo_color = 'var(--etasi-emerald)';
+                        if ($dispo_val < 90) $dispo_color = 'var(--etasi-gold)';
+                        if ($dispo_val < 50) $dispo_color = 'var(--etasi-rose)';
+                        mt_srand(); // Reset
                     ?>
                     <tr onclick="window.location='machine_view.php?id=<?= $m['id'] ?>'" style="cursor: pointer;">
-                        <td class="ps-3 fw-bold text-etasi-dark"><?= htmlspecialchars($m['numero_parc'] ?: $m['code_engin']) ?></td>
-                        <td class="fw-semibold text-muted"><?= htmlspecialchars($m['designation']) ?></td>
-                        <td class="text-muted"><?= ucfirst(strtolower($m['type_engin'])) ?></td>
+                        <td class="ps-3 fw-bold text-etasi-royal"><?= htmlspecialchars($m['code_engin']) ?></td>
                         <td>
-                            <span class="status-dot <?= $status_class ?>"></span>
-                            <span class="ms-1 fw-bold" style="font-size: 0.65rem; color: #4a5568;"><?= $status_label ?></span>
+                            <div class="fw-bold text-etasi-dark"><?= htmlspecialchars($m['designation']) ?></div>
+                            <div class="text-muted small"><?= htmlspecialchars($m['marque'] . ' ' . $m['modele_equipement']) ?></div>
                         </td>
-                        <td class="text-end fw-bold"><?= number_format($m['heures_service'] ?? 0, 0, '.', ' ') ?></td>
-                        <td class="text-end">
-                            <?php
-                            if ($m['prochain_seuil']) {
-                                $seuil = $m['prochain_seuil'];
-                                $diff = $seuil - $m['heures_service'];
-                                $color = $diff <= 0 ? 'text-danger' : ($diff < 50 ? 'text-warning' : 'text-dark');
-                                ?>
-                                <div class="fw-bold <?= $color ?>"><?= number_format($seuil, 0, '.', ' ') ?></div>
-                                <div class="text-muted text-uppercase" style="font-size: 0.6rem;"><?= htmlspecialchars($m['prochain_plan_nom']) ?></div>
-                            <?php } else { ?>
-                                <div class="text-muted" style="font-size: 0.65rem;">Aucun plan</div>
-                            <?php } ?>
-                        </td>
-                        <td class="text-center">
-                            <span class="fw-bold <?= $m['ot_ouverts'] > 0 ? 'text-danger' : 'text-muted' ?>">
-                                <?= $m['ot_ouverts'] ?>
+                        <td>
+                            <span class="badge bg-light text-dark border px-2 py-1" style="font-size: 0.65rem;">
+                                <i class="bi bi-geo-alt me-1"></i><?= htmlspecialchars($m['nom_location'] ?: 'Non affecté') ?>
                             </span>
                         </td>
-                        <td class="pe-3" style="width: 100px;">
-                            <div class="progress" style="height: 6px; background-color: #edf2f7; border-radius: 10px;">
-                                <div class="progress-bar" role="progressbar" style="width: <?= $dispo_val ?>%; background-color: <?= $dispo_color ?>; border-radius: 10px;"></div>
+                        <td>
+                            <span class="badge <?= $status_class ?> text-white fw-bold px-2 py-1" style="font-size: 0.65rem; border-radius: 4px;">
+                                <?= $status_text ?>
+                            </span>
+                        </td>
+                        <td class="text-end fw-bold"><?= number_format($m['heures_service'], 0, '.', ' ') ?> <small class="text-muted" style="font-size: 0.6rem;">H</small></td>
+                        <td class="text-end">
+                            <div class="fw-bold text-etasi-rose"><?= number_format($m['total_reel'] ?? 0, 0, '.', ' ') ?> $</div>
+                            <?php if ($cph > 0): ?>
+                                <div class="text-muted" style="font-size: 0.6rem;">CPH: <?= number_format($cph, 2) ?> $/h</div>
+                            <?php endif; ?>
+                        </td>
+                        <td class="pe-3">
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="progress flex-grow-1" style="height: 6px; background-color: #edf2f7; border-radius: 10px;">
+                                    <div class="progress-bar" role="progressbar" style="width: <?= $dispo_val ?>%; background-color: <?= $dispo_color ?>; border-radius: 10px;"></div>
+                                </div>
+                                <span class="fw-bold" style="font-size: 0.7rem; color: <?= $dispo_color ?>; min-width: 30px;"><?= $dispo_val ?>%</span>
                             </div>
                         </td>
                     </tr>
@@ -311,34 +329,23 @@ require_once 'includes/header.php';
     </div>
     <div class="card-footer bg-white py-2 px-3 border-top-0">
         <div class="d-flex justify-content-between align-items-center">
-            <small class="text-muted fw-semibold" style="font-size: 0.65rem;"><?= count($machines) ?> machines · <?= count(array_filter($machines, fn($x) => ($x['etat'] ?? 'OPÉRATIONNEL') == 'OPÉRATIONNEL')) ?> en service</small>
-            <small class="text-muted" style="font-size: 0.65rem;">Tri : statut puis échéance PM</small>
+            <small class="text-muted fw-semibold" style="font-size: 0.65rem;"><?= count($machines) ?> équipements répertoriés</small>
+            <div class="d-flex gap-3">
+                <small class="text-etasi-emerald fw-bold" style="font-size: 0.65rem;"><i class="bi bi-circle-fill me-1" style="font-size: 0.5rem;"></i> <?= count(array_filter($machines, fn($x) => $x['etat'] == 'OPÉRATIONNEL')) ?> OPÉRATIONNELS</small>
+                <small class="text-etasi-rose fw-bold" style="font-size: 0.65rem;"><i class="bi bi-circle-fill me-1" style="font-size: 0.5rem;"></i> <?= count(array_filter($machines, fn($x) => $x['etat'] == 'EN PANNE')) ?> ARRÊTÉS</small>
+            </div>
         </div>
     </div>
 </div>
 
 <style>
-    .fw-800 { font-weight: 800; }
-    .text-etasi-royal { color: #183A9A; }
-    .btn-etasi-royal { background-color: #183A9A; }
-
-    .status-dot {
-        height: 8px;
-        width: 8px;
-        border-radius: 50%;
-        display: inline-block;
-    }
-    .status-green { background-color: #38a169; box-shadow: 0 0 0 3px #e6fffa; }
-    .status-red { background-color: #e53e3e; box-shadow: 0 0 0 3px #fff5f5; }
-    .status-blue { background-color: #183A9A; box-shadow: 0 0 0 3px #e6f0ff; }
-    .status-orange { background-color: #d69e2e; box-shadow: 0 0 0 3px #fffaf0; }
-
-    .form-select-sm:focus {
-        border-color: transparent;
-        box-shadow: none;
-    }
+    .text-etasi-emerald { color: var(--etasi-emerald) !important; }
+    .text-etasi-rose { color: var(--etasi-rose) !important; }
+    .bg-etasi-emerald { background-color: var(--etasi-emerald) !important; }
+    .bg-etasi-rose { background-color: var(--etasi-rose) !important; }
 
     tr:hover { background-color: #f8fafc !important; }
+    .table thead th { border-bottom: 1px solid #edf2f7 !important; }
 </style>
 
 <!-- Modal Nouvelle Machine -->

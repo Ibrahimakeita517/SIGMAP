@@ -21,15 +21,10 @@ if (!$u) {
 }
 
 // Stats fictives ou réelles (selon les tables existantes)
-// Pour l'instant, on va chercher le nombre d'OT assignés
-$stmt_ot = $pdo->prepare("SELECT COUNT(*) FROM work_orders WHERE admin_id = ? AND statut != 'CLÔTURÉ'");
-$stmt_ot->execute([$id]);
-$ot_assignes = $stmt_ot->fetchColumn();
+$ot_assignes = 0;
 
 // On peut aussi imaginer des droits statiques ou une table de droits
 $droits = [
-    ['module' => 'Ordres de travail', 'droit' => 'Créer - saisir temps', 'color' => 'success'],
-    ['module' => 'Plus-value de planning', 'droit' => 'Aucun', 'color' => 'danger'],
     ['module' => 'Stock', 'droit' => 'Consulter - demander', 'color' => 'primary'],
     ['module' => 'Demandes d\'achat', 'droit' => 'Créer (brouillon)', 'color' => 'primary'],
     ['module' => 'Budget', 'droit' => 'Aucun', 'color' => 'danger'],
@@ -81,7 +76,6 @@ require_once 'includes/header.php';
                     </span>
                     <span class="badge bg-light text-muted border px-2">Site <?= $u['code_location'] ?? '1000' ?></span>
                     <span class="badge bg-light text-muted border px-2">Atelier <?= htmlspecialchars($u['atelier'] ?? 'NON ASSIGNÉ') ?></span>
-                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2">OT assignés : <?= $ot_assignes ?></span>
                 </div>
             </div>
             <div class="col-md-4 d-flex justify-content-end gap-3">
@@ -91,9 +85,9 @@ require_once 'includes/header.php';
                     <small class="text-muted" style="font-size: 0.6rem;">capacité 174 h</small>
                 </div>
                 <div class="card border-0 bg-light p-2 text-center" style="min-width: 100px;">
-                    <small class="text-muted fw-bold" style="font-size: 0.6rem; text-transform: uppercase;">OT Traités (30 J)</small>
-                    <div class="fw-800 h4 mb-0">22</div>
-                    <small class="text-danger" style="font-size: 0.6rem;">dont 2 en retard</small>
+                    <small class="text-muted fw-bold" style="font-size: 0.6rem; text-transform: uppercase;">Alertes Machine</small>
+                    <div class="fw-800 h4 mb-0">0</div>
+                    <small class="text-success" style="font-size: 0.6rem;">Aucune anomalie</small>
                 </div>
             </div>
         </div>
@@ -189,7 +183,7 @@ require_once 'includes/header.php';
                 <div class="mt-4 p-3 bg-primary-subtle rounded border border-primary-subtle d-flex align-items-start">
                     <i class="bi bi-info-circle-fill text-primary me-2 mt-1"></i>
                     <div style="font-size: 0.75rem;">
-                        <strong class="text-primary">Cloisonnement :</strong> cet utilisateur ne voit que le site <?= $u['code_location'] ?? '1000' ?>. Il ne peut pas créer d'OT sur une machine de Fausse Profondeur.
+                        <strong class="text-primary">Cloisonnement :</strong> cet utilisateur ne voit que le site <?= $u['code_location'] ?? '1000' ?>.
                     </div>
                 </div>
             </div>

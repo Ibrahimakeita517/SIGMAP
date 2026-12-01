@@ -61,17 +61,17 @@ require_once 'includes/header.php';
 ?>
 
 <div class="mb-3">
-    <small class="text-uppercase fw-bold text-warning" style="letter-spacing: 2px; font-size: 0.65rem;">DOMAINE 1 · RÉFÉRENTIEL</small>
+    <small class="text-uppercase fw-bold text-etasi-emerald" style="letter-spacing: 2px; font-size: 0.65rem;">DOMAINE 1 · RÉFÉRENTIEL</small>
     <div class="d-flex justify-content-between align-items-center">
         <h2 class="fw-bold text-dark mb-0">Sites et localisations</h2>
     </div>
 </div>
 
-<div class="card shadow-sm border-0 mb-4" style="border-radius: 8px; border-top: 4px solid #fbbf24 !important;">
+<div class="card shadow-sm border-0 mb-4" style="border-radius: 8px; border-top: 4px solid var(--etasi-emerald) !important;">
     <div class="card-header bg-white py-2 px-3 border-bottom-0">
         <div class="d-flex justify-content-between align-items-center">
             <div class="d-flex align-items-center">
-                <span class="badge bg-warning text-dark me-2 fw-bold" style="font-size: 0.7rem; border-radius: 4px;">ENTITÉ 1-1</span>
+                <span class="badge bg-etasi-emerald text-white me-2 fw-bold" style="font-size: 0.7rem; border-radius: 4px;">ENTITÉ 1-1</span>
                 <h6 class="mb-0 fw-bold text-dark small">Sites — vue d'ensemble</h6>
             </div>
         </div>
@@ -123,13 +123,13 @@ require_once 'includes/header.php';
                         $dispo_pct = ($total_m > 0) ? round(($dispo_m / $total_m) * 100) : 0;
                         $budget_pct = ($b_total > 0) ? round(($b_consomme / $b_total) * 100) : 0;
 
-                        $dispo_color = 'bg-success';
-                        if ($dispo_pct < 90) $dispo_color = 'bg-warning';
-                        if ($dispo_pct < 75) $dispo_color = 'bg-danger';
+                        $dispo_color = 'var(--etasi-emerald)';
+                        if ($dispo_pct < 90) $dispo_color = 'var(--etasi-gold)';
+                        if ($dispo_pct < 75) $dispo_color = 'var(--etasi-rose)';
 
-                        $budget_color = 'bg-primary';
-                        if ($budget_pct > 80) $budget_color = 'bg-warning';
-                        if ($budget_pct > 95) $budget_color = 'bg-danger';
+                        $budget_color = '#3b82f6';
+                        if ($budget_pct > 80) $budget_color = 'var(--etasi-gold)';
+                        if ($budget_pct > 95) $budget_color = 'var(--etasi-rose)';
                     ?>
                     <tr onclick="window.location='location_view.php?id=<?= $loc['id'] ?>'" style="cursor: pointer;">
                         <td class="ps-3"><span class="badge bg-light text-dark border fw-bold"><?= $loc['code_location'] ?></span></td>
@@ -146,7 +146,7 @@ require_once 'includes/header.php';
                                 <small class="text-muted" style="font-size: 0.6rem;"><?= $dispo_m ?>/<?= $total_m ?></small>
                             </div>
                             <div class="progress" style="height: 4px; border-radius: 10px;">
-                                <div class="progress-bar <?= $dispo_color ?>" role="progressbar" style="width: <?= $dispo_pct ?>%"></div>
+                                <div class="progress-bar" role="progressbar" style="width: <?= $dispo_pct ?>%; background-color: <?= $dispo_color ?>;"></div>
                             </div>
                         </td>
                         <td style="width: 150px;">
@@ -156,7 +156,7 @@ require_once 'includes/header.php';
                                 <small class="text-muted" style="font-size: 0.6rem;"><?= $budget_pct ?>%</small>
                             </div>
                             <div class="progress" style="height: 4px; border-radius: 10px;">
-                                <div class="progress-bar <?= $budget_color ?>" role="progressbar" style="width: <?= $budget_pct ?>%"></div>
+                                <div class="progress-bar" role="progressbar" style="width: <?= $budget_pct ?>%; background-color: <?= $budget_color ?>;"></div>
                             </div>
                         </td>
                         <td class="text-end pe-3">
@@ -175,6 +175,7 @@ require_once 'includes/header.php';
     .card { border-radius: 10px; overflow: hidden; }
     tr[onclick]:hover { background-color: rgba(0, 0, 0, 0.02) !important; }
     .progress { background-color: #f1f5f9; }
+    .text-etasi-emerald { color: var(--etasi-emerald) !important; }
 </style>
 
 <!-- Modal Nouveau Site -->

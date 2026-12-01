@@ -51,7 +51,7 @@ require_once 'includes/header.php';
     <div class="px-4 py-3 bg-transparent">
         <div class="d-flex justify-content-between align-items-end">
             <div>
-                <small class="text-warning fw-bold text-uppercase" style="letter-spacing: 1.5px; font-size: 0.65rem;">DOMAINE 3 — LOGISTIQUE</small>
+                <small class="text-etasi-rose fw-bold text-uppercase" style="letter-spacing: 1.5px; font-size: 0.65rem;">DOMAINE 3 — LOGISTIQUE</small>
                 <h2 class="fw-bold text-etasi-dark mb-0 mt-1" style="font-size: 1.8rem; color: #1e293b;">Historique des Flux — Traçabilité</h2>
             </div>
             <div class="text-end d-none d-md-block">
@@ -67,8 +67,13 @@ require_once 'includes/header.php';
 
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <div class="d-flex align-items-center">
-                        <span class="badge bg-warning text-dark me-3 fw-bold px-2 py-1" style="font-size: 0.75rem; border-radius: 4px;">FLUX 3-2</span>
+                        <span class="badge bg-etasi-emerald text-white me-3 fw-bold px-2 py-1" style="font-size: 0.75rem; border-radius: 4px;">FLUX 3-2</span>
                         <h5 class="mb-0 fw-bold text-etasi-dark" style="font-size: 1rem;">Journal des mouvements de stock</h5>
+                    </div>
+                    <div>
+                        <a href="stock_mouvement_add.php" class="btn btn-sm btn-etasi-emerald text-white fw-bold">
+                            <i class="bi bi-plus-lg me-1"></i> Saisir un mouvement
+                        </a>
                     </div>
                 </div>
 
@@ -123,11 +128,19 @@ require_once 'includes/header.php';
                                 <td>
                                     <div class="fw-bold text-etasi-dark"><?= $m['code_article'] ?></div>
                                     <div class="text-muted" style="font-size: 0.65rem;"><?= htmlspecialchars($m['designation']) ?></div>
+                                    <?php if(!empty($m['reference_doc'])): ?>
+                                        <div class="text-primary mt-1 fw-bold" style="font-size: 0.6rem;">DOC: <?= htmlspecialchars($m['reference_doc']) ?></div>
+                                    <?php endif; ?>
                                 </td>
-                                <td><span class="badge bg-light text-dark border px-2 py-1"><?= htmlspecialchars($m['nom_location'] ?: '-') ?></span></td>
+                                <td>
+                                    <span class="badge bg-light text-dark border px-2 py-1"><?= htmlspecialchars($m['nom_location'] ?: '-') ?></span>
+                                    <?php if(!empty($m['intervenant'])): ?>
+                                        <div class="text-muted mt-1" style="font-size: 0.6rem;"><i class="bi bi-person me-1"></i><?= htmlspecialchars($m['intervenant']) ?></div>
+                                    <?php endif; ?>
+                                </td>
                                 <?php if($is_superadmin): ?><td><?= htmlspecialchars($m['nom_site']) ?></td><?php endif; ?>
                                 <td class="text-center">
-                                    <span class="badge <?= $is_in ? 'bg-success' : 'bg-danger' ?> px-3 py-1 fw-bold" style="font-size: 0.7rem;">
+                                    <span class="badge <?= $is_in ? 'bg-etasi-emerald' : 'bg-etasi-rose' ?> px-3 py-1 fw-bold" style="font-size: 0.7rem;">
                                         <?= $is_in ? '+' : '-' ?> <?= $m['quantite'] ?>
                                     </span>
                                 </td>
@@ -141,5 +154,11 @@ require_once 'includes/header.php';
         </div>
     </div>
 </div>
+
+<style>
+    .text-etasi-rose { color: var(--etasi-rose) !important; }
+    .bg-etasi-emerald { background-color: var(--etasi-emerald) !important; }
+    .bg-etasi-rose { background-color: var(--etasi-rose) !important; }
+</style>
 
 <?php require_once 'includes/footer.php'; ?>

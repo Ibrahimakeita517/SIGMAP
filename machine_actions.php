@@ -50,6 +50,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             break;
     }
 
+    // --- LOGIQUE DE DÉCLENCHEMENT AUTOMATIQUE DES OTs (MAINTENANCE PRÉVENTIVE) ---
+    // On vérifie les plans de maintenance pour cette machine
+    $stmt_plans = $pdo->prepare("SELECT * FROM maintenance_plans WHERE machine_id = ? AND statut = 'ACTIF' AND type_declencheur = 'COMPTEUR'");
+    $stmt_plans->execute([$machine_id]);
+    $plans = $stmt_plans->fetchAll();
+
+    // Récupération des infos machine pour le déclenchement
+    $stmt_m = $pdo->prepare("SELECT heures_service, admin_id, location_id, code_engin FROM machines WHERE id = ?");
+    $stmt_m->execute([$machine_id]);
+    $m_info = $stmt_m->fetch();
+
+    foreach ($plans as $plan) {
+        $prochain_seuil = $plan['derniere_execution_index'] + $plan['recurrence'];
+
+        if ($m_info['heures_service'] >= $prochain_seuil) {
+            // Création de l'OT Préventif
+            $numero_ot = "OT-PM-" . time() . "-" . $machine_id;
+            $objet = "MAINTENANCE PRÉVENTIVE : " . $plan['nom_plan'] . " (" . $plan['recurrence'] . "h)";
+
+            $stmt_ot = $pdo->prepare("INSERT INTO work_orders
+                (admin_id, location_id, machine_id, numero_ot, type_ordre, priorite, objet, statut, date_planifiee)
+                VALUES (?, ?, ?, ?, 'PRÉVENTIF', 'MOYENNE', ?, 'OUVERT', NOW())");
+            $stmt_ot->execute([
+                $m_info['admin_id'],
+                $m_info['location_id'],
+                $machine_id,
+                $numero_ot,
+                $objet
+            ]);
+
+            // Mettre à jour le plan avec le nouvel index d'exécution
+            $stmt_up_plan = $pdo->prepare("UPDATE maintenance_plans SET derniere_execution_index = ?, derniere_execution_date = NOW() WHERE id = ?");
+            $stmt_up_plan->execute([$m_info['heures_service'], $plan['id']]);
+        }
+    }
+
     header("Location: machine_view.php?id=$machine_id&success=1");
     exit;
 }

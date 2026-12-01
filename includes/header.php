@@ -15,6 +15,8 @@
             --etasi-dark: #0f172a;
             --etasi-gold: #f59e0b;
             --etasi-royal: #183A9A;
+            --etasi-emerald: #10b981;
+            --etasi-rose: #f43f5e;
             --etasi-white: #ffffff;
             --etasi-bg: #f8fafc;
             --sidebar-width: 260px; /* Légèrement plus large pour plus de confort */
@@ -49,8 +51,12 @@
 
         .sidebar-nav {
             flex: 1;
-            overflow-y: auto !important;
+            overflow-y: auto;
             overflow-x: hidden;
+            overscroll-behavior-y: contain;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
             padding-bottom: 20px;
         }
 
@@ -185,6 +191,25 @@
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
         ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
+        /* Sidebar Scrollbar Custom */
+        .sidebar-nav {
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+        }
+        .sidebar-nav::-webkit-scrollbar {
+            width: 6px;
+        }
+        .sidebar-nav::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .sidebar-nav::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+        }
+        .sidebar-nav::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+
         /* DataTables Fine Tuning */
         .table { font-size: 0.8rem; }
         .table.datatable thead th {
@@ -195,6 +220,22 @@
             text-transform: uppercase;
             letter-spacing: 0.5px;
             padding: 10px;
+        }
+
+        /* Submenu Styling */
+        .nav-item .collapse .nav-link {
+            padding-left: 35px;
+            font-size: 0.65rem;
+            margin: 1px 10px 1px 20px;
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .nav-link[data-bs-toggle="collapse"] .chevron-icon {
+            transition: transform 0.3s;
+        }
+
+        .nav-link[aria-expanded="true"] .chevron-icon {
+            transform: rotate(180deg);
         }
 
         @media (max-width: 768px) {
@@ -208,7 +249,7 @@
 <div class="container-fluid p-0">
     <div class="d-flex flex-column flex-md-row">
         <!-- Sidebar ETASI -->
-        <nav class="sidebar d-none d-md-block">
+        <nav class="sidebar d-none d-md-flex">
             <div class="navbar-brand-etasi">
                 <span class="brand-name">ETASI</span>
                 <span class="brand-sub">Mining - Haulage - Drilling</span>
@@ -244,8 +285,8 @@
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link <?= basename($_SERVER['PHP_SELF']) == 'maintenance_plans.php' ? 'active' : '' ?>" href="maintenance_plans.php">
-                            <i class="bi bi-calendar-week-fill"></i> PLANS PRÉVENTIFS
+                        <a class="nav-link <?= (basename($_SERVER['PHP_SELF']) == 'maintenance_ot.php' || basename($_SERVER['PHP_SELF']) == 'maintenance_ot_view.php') ? 'active' : '' ?>" href="maintenance_ot.php">
+                            <i class="bi bi-tools"></i> ORDRES DE TRAVAIL
                         </a>
                     </li>
 
@@ -259,6 +300,36 @@
                     <li class="nav-item">
                         <a class="nav-link <?= basename($_SERVER['PHP_SELF']) == 'stock_flux.php' ? 'active' : '' ?>" href="stock_flux.php">
                             <i class="bi bi-arrow-left-right"></i> HISTORIQUE DES FLUX
+                        </a>
+                    </li>
+
+                    <div class="sidebar-header">DOMAINE 4 — FINANCE</div>
+                    <li class="nav-item">
+                        <a class="nav-link <?= in_array(basename($_SERVER['PHP_SELF']), ['budgets.php', 'engagements.php', 'depenses_reelles.php']) ? 'active' : '' ?>" href="budgets.php">
+                            <i class="bi bi-wallet2"></i> BUDGETS & ENGAGEMENTS
+                        </a>
+                    </li>
+
+                    <li class="nav-item">
+                        <a class="nav-link <?= (in_array(basename($_SERVER['PHP_SELF']), ['achats.php', 'fournisseurs.php', 'achats_da_view.php'])) ? 'active' : '' ?>" href="achats.php">
+                            <i class="bi bi-cart-fill"></i> GESTION ACHATS
+                        </a>
+                    </li>
+
+                    <div class="sidebar-header">DOMAINE 6 — WORKFLOW</div>
+                    <li class="nav-item">
+                        <a class="nav-link <?= (in_array(basename($_SERVER['PHP_SELF']), ['workflow_config.php', 'workflow_steps.php'])) ? 'active' : '' ?>" href="workflow_config.php">
+                            <i class="bi bi-diagram-3-fill"></i> CIRCUITS D'APPROBATION
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link <?= basename($_SERVER['PHP_SELF']) == 'workflow_validations.php' ? 'active' : '' ?>" href="workflow_validations.php">
+                            <i class="bi bi-check-square-fill"></i> MES VALIDATIONS
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link <?= basename($_SERVER['PHP_SELF']) == 'workflow_history.php' ? 'active' : '' ?>" href="workflow_history.php">
+                            <i class="bi bi-clock-history"></i> HISTORIQUE & AUDIT
                         </a>
                     </li>
 

@@ -14,7 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['action'])) {
         switch ($_POST['action']) {
             case 'add_article':
-                $target_admin = $user_id;
+                $target_admin = !empty($_POST['target_admin_id']) ? intval($_POST['target_admin_id']) : $user_id;
                 $code = $_POST['code'] ?? '';
                 $designation = $_POST['designation'] ?? '';
                 $famille = $_POST['famille'] ?? '';
@@ -42,9 +42,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'add_location':
                 $nom = $_POST['nom_location'] ?? '';
                 $type = $_POST['type_location'] ?? 'LOGISTIQUE';
+                $target_admin = !empty($_POST['target_admin_id']) ? intval($_POST['target_admin_id']) : $user_id;
                 if (!empty($nom)) {
                     $stmt = $pdo->prepare("INSERT INTO locations (admin_id, nom_location, type_location) VALUES (?, ?, ?)");
-                    $stmt->execute([$user_id, $nom, $type]);
+                    $stmt->execute([$target_admin, $nom, $type]);
                 }
                 break;
 
@@ -80,55 +81,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Recherche et Filtres
 $search = $_GET['q'] ?? '';
 $filter_location = $_GET['location_id'] ?? '';
-$params = [];
-$query = "SELECT a.*, u.nom_complet as nom_site, l.nom_location
-          FROM articles a
-          INNER JOIN utilisateurs u ON a.admin_id = u.id
-          LEFT JOIN locations l ON a.location_id = l.id";
+$site_id = !empty($_GET['site_id']) ? intval($_GET['site_id']) : null;
 
-$conditions = [get_isolation_sql('a')];
-if ($is_superadmin && !empty($_GET['site_id'])) {
-    $conditions[] = "a.admin_id = ?";
-    $params[] = intval($_GET['site_id']);
-}
-if ($filter_location) {
-    $conditions[] = "a.location_id = ?";
-    $params[] = intval($filter_location);
-}
-if ($search) {
-    $conditions[] = "(a.code_article LIKE ? OR a.designation LIKE ? OR a.ref_oem LIKE ?)";
-    $params[] = "%$search%";
-    $params[] = "%$search%";
-    $params[] = "%$search%";
+// Détermination du mode de vue (Sites -> Magasins -> Articles)
+if (!empty($search)) {
+    $view_mode = 'articles';
+} elseif (!$site_id) {
+    $view_mode = 'sites';
+} elseif (!$filter_location) {
+    $view_mode = 'locations';
+} else {
+    $view_mode = 'articles';
 }
 
-if (!empty($conditions)) {
-    $query .= " WHERE " . implode(" AND ", $conditions);
-}
-$query .= " ORDER BY a.designation ASC";
+$active_site_id = $site_id ?: ($is_superadmin ? null : $user_id);
 
-$stmt = $pdo->prepare($query);
-$stmt->execute($params);
-$articles = $stmt->fetchAll();
-
-$active_site_id = !empty($_GET['site_id']) ? intval($_GET['site_id']) : $user_id;
-$stmt_locs = $pdo->prepare("SELECT * FROM locations WHERE admin_id = ? AND " . get_isolation_sql('locations'));
-$stmt_locs->execute([$active_site_id]);
-$site_locations = $stmt_locs->fetchAll();
-
+// Récupération des noms pour le fil d'ariane
 $current_site_name = "";
-if ($is_superadmin && !empty($_GET['site_id'])) {
+if ($active_site_id) {
     $stmt_site = $pdo->prepare("SELECT nom_complet FROM utilisateurs WHERE id = ?");
     $stmt_site->execute([$active_site_id]);
     $current_site_name = $stmt_site->fetchColumn();
 }
-
-$view_mode = 'list';
-if ($is_superadmin && empty($_GET['site_id']) && empty($search)) {
-    $view_mode = 'cards';
-    $stmt = $pdo->query("SELECT u.id as site_id, u.nom_complet as nom_site, COUNT(a.id) as nb_articles, SUM(CASE WHEN a.stock_actuel <= a.seuil_alerte THEN 1 ELSE 0 END) as nb_alertes FROM utilisateurs u LEFT JOIN articles a ON u.id = a.admin_id WHERE u.role = 'ADMIN' GROUP BY u.id, u.nom_complet");
-    $stats_sites = $stmt->fetchAll();
+$current_location_name = "";
+if ($filter_location) {
+    $stmt_loc_name = $pdo->prepare("SELECT nom_location FROM locations WHERE id = ?");
+    $stmt_loc_name->execute([$filter_location]);
+    $current_location_name = $stmt_loc_name->fetchColumn();
 }
+
+// Chargement des données selon le mode
+if ($view_mode === 'sites') {
+    $site_cond = ($is_superadmin) ? "1=1" : "u.id = " . intval($user_id);
+    $stmt = $pdo->query("SELECT u.id as site_id, u.nom_complet as nom_site, COUNT(a.id) as nb_articles, SUM(CASE WHEN a.stock_actuel <= a.seuil_alerte THEN 1 ELSE 0 END) as nb_alertes FROM utilisateurs u LEFT JOIN articles a ON u.id = a.admin_id WHERE u.role = 'ADMIN' AND $site_cond GROUP BY u.id, u.nom_complet");
+    $stats_sites = $stmt->fetchAll();
+} elseif ($view_mode === 'locations') {
+    $stmt = $pdo->prepare("SELECT l.*, COUNT(a.id) as nb_articles, SUM(CASE WHEN a.stock_actuel <= a.seuil_alerte THEN 1 ELSE 0 END) as nb_alertes FROM locations l LEFT JOIN articles a ON l.id = a.location_id WHERE l.admin_id = ? GROUP BY l.id");
+    $stmt->execute([$active_site_id]);
+    $locations_list = $stmt->fetchAll();
+} else {
+    $params = [];
+    $query = "SELECT a.*, u.nom_complet as nom_site, l.nom_location
+              FROM articles a
+              INNER JOIN utilisateurs u ON a.admin_id = u.id
+              LEFT JOIN locations l ON a.location_id = l.id";
+
+    $conditions = [get_isolation_sql('a')];
+    if ($is_superadmin && $site_id) {
+        $conditions[] = "a.admin_id = ?";
+        $params[] = $site_id;
+    }
+    if ($filter_location) {
+        $conditions[] = "a.location_id = ?";
+        $params[] = intval($filter_location);
+    }
+    if ($search) {
+        $conditions[] = "(a.code_article LIKE ? OR a.designation LIKE ? OR a.ref_oem LIKE ?)";
+        $params[] = "%$search%";
+        $params[] = "%$search%";
+        $params[] = "%$search%";
+    }
+
+    if (!empty($conditions)) {
+        $query .= " WHERE " . implode(" AND ", $conditions);
+    }
+    $query .= " ORDER BY a.designation ASC";
+
+    $stmt = $pdo->prepare($query);
+    $stmt->execute($params);
+    $articles = $stmt->fetchAll();
+}
+
+// Pour les menus déroulants dans les modals
+$stmt_locs = $pdo->prepare("SELECT * FROM locations WHERE admin_id = ? AND " . get_isolation_sql('locations'));
+$stmt_locs->execute([$active_site_id]);
+$site_locations = $stmt_locs->fetchAll();
 
 require_once 'includes/header.php';
 ?>
@@ -145,19 +172,19 @@ require_once 'includes/header.php';
     /* Style amélioré pour les boutons d'action */
     .btn-action-in {
         background-color: #ecfdf5 !important;
-        color: #059669 !important;
+        color: #10b981 !important;
         border: 1px solid #d1fae5 !important;
         transition: all 0.2s;
     }
     .btn-action-in:hover {
         background-color: #d1fae5 !important;
-        color: #047857 !important;
+        color: #059669 !important;
         transform: translateY(-1px);
     }
 
     .btn-action-out {
         background-color: #fff1f2 !important;
-        color: #e11d48 !important;
+        color: #f43f5e !important;
         border: 1px solid #ffe4e6 !important;
         transition: all 0.2s;
     }
@@ -170,6 +197,11 @@ require_once 'includes/header.php';
     .table-hover tbody tr:hover {
         background-color: #f8fafc;
     }
+
+    .text-etasi-emerald { color: var(--etasi-emerald) !important; }
+    .text-etasi-rose { color: var(--etasi-rose) !important; }
+    .bg-etasi-emerald { background-color: var(--etasi-emerald) !important; }
+    .bg-etasi-rose { background-color: var(--etasi-rose) !important; }
 </style>
 
 <div class="container-fluid p-0" style="background-color: #f1f5f9; min-height: 100vh; font-family: 'Inter', sans-serif;">
@@ -178,7 +210,7 @@ require_once 'includes/header.php';
     <div class="px-4 py-3 bg-transparent">
         <div class="d-flex justify-content-between align-items-end">
             <div>
-                <small class="text-warning fw-bold text-uppercase" style="letter-spacing: 1.5px; font-size: 0.65rem;">DOMAINE 3 — LOGISTIQUE</small>
+                <small class="text-etasi-rose fw-bold text-uppercase" style="letter-spacing: 1.5px; font-size: 0.65rem;">DOMAINE 3 — LOGISTIQUE</small>
                 <h2 class="fw-bold text-etasi-dark mb-0 mt-1" style="font-size: 1.8rem; color: #1e293b;">Gestion des Stocks — Inventaire Central</h2>
                 <?php if ($current_site_name): ?>
                     <div class="mt-2"><span class="badge bg-etasi-royal text-white px-2 py-1 shadow-sm" style="font-size: 0.7rem; border-radius: 4px;"><?= htmlspecialchars((string)$current_site_name) ?></span></div>
@@ -198,7 +230,7 @@ require_once 'includes/header.php';
                 <!-- ENTITÉ & TITRE -->
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <div class="d-flex align-items-center">
-                        <span class="badge bg-warning text-dark me-3 fw-bold px-2 py-1" style="font-size: 0.75rem; border-radius: 4px;">ENTITÉ 3-1</span>
+                        <span class="badge bg-etasi-emerald text-white me-3 fw-bold px-2 py-1" style="font-size: 0.75rem; border-radius: 4px;">ENTITÉ 3-1</span>
                         <h5 class="mb-0 fw-bold text-etasi-dark" style="font-size: 1rem;">Catalogue articles et état des stocks</h5>
                     </div>
                     <div class="d-flex align-items-center gap-3 text-muted" style="font-size: 0.7rem;">
@@ -212,57 +244,99 @@ require_once 'includes/header.php';
                     <div class="d-flex align-items-center gap-3">
                         <nav aria-label="breadcrumb">
                             <ol class="breadcrumb mb-0" style="font-size: 0.8rem;">
-                                <li class="breadcrumb-item"><a href="#" class="text-decoration-none text-muted">Accueil</a></li>
-                                <li class="breadcrumb-item active fw-bold text-dark">Gestion des Stocks</li>
+                                <li class="breadcrumb-item"><a href="stock.php" class="text-decoration-none text-muted">Stock Central</a></li>
+                                <?php if ($current_site_name): ?>
+                                    <li class="breadcrumb-item"><a href="stock.php?site_id=<?= $active_site_id ?>" class="text-decoration-none text-muted"><?= htmlspecialchars((string)$current_site_name) ?></a></li>
+                                <?php endif; ?>
+                                <?php if ($current_location_name): ?>
+                                    <li class="breadcrumb-item active fw-bold text-dark"><?= htmlspecialchars((string)$current_location_name) ?></li>
+                                <?php endif; ?>
                             </ol>
                         </nav>
                         <form method="GET" class="input-group input-group-sm" style="width: 250px;">
-                            <?php if ($is_superadmin && !empty($_GET['site_id'])): ?>
-                                <input type="hidden" name="site_id" value="<?= htmlspecialchars((string)($_GET['site_id'] ?? '')) ?>">
+                            <?php if ($site_id): ?>
+                                <input type="hidden" name="site_id" value="<?= $site_id ?>">
+                            <?php endif; ?>
+                            <?php if ($filter_location): ?>
+                                <input type="hidden" name="location_id" value="<?= $filter_location ?>">
                             <?php endif; ?>
                             <input type="text" name="q" class="form-control bg-light border-end-0" placeholder="Chercher une référence..." value="<?= htmlspecialchars((string)($search ?? '')) ?>">
                             <button type="submit" class="input-group-text bg-light border-start-0 text-muted"><i class="bi bi-search"></i></button>
                         </form>
                     </div>
                     <div class="d-flex gap-2 align-items-center">
-                        <?php if (!$is_superadmin): ?>
+                        <a href="stock_alertes.php" class="btn btn-sm btn-outline-warning fw-bold px-3 shadow-sm" style="font-size: 0.75rem;">
+                            <i class="bi bi-graph-up me-1"></i> Soldes & Alertes
+                        </a>
+                        <a href="stock_mouvement_add.php" class="btn btn-sm btn-outline-primary fw-bold px-3 shadow-sm" style="font-size: 0.75rem;">
+                            <i class="bi bi-arrow-left-right me-1"></i> Nouveau Mouvement
+                        </a>
+
+                        <?php if ($view_mode === 'locations' && ($is_superadmin || $active_site_id == $user_id)): ?>
                             <button class="btn btn-sm btn-outline-dark fw-bold px-3 shadow-sm" style="font-size: 0.75rem;" data-bs-toggle="modal" data-bs-target="#modalAddLocation">
                                 <i class="bi bi-shop me-1"></i> Nouveau Magasin
                             </button>
+                        <?php endif; ?>
+
+                        <?php if ($view_mode === 'articles' && $filter_location && ($is_superadmin || $active_site_id == $user_id)): ?>
                             <button class="btn btn-sm text-white px-3 fw-bold shadow-sm" style="background-color: #0f172a; font-size: 0.75rem;" data-bs-toggle="modal" data-bs-target="#modalAddArticle">
                                 <i class="bi bi-plus-lg me-1"></i> Nouvel Article
                             </button>
                         <?php endif; ?>
-                        <?php if ($is_superadmin && (!empty($_GET['site_id']) || !empty($search))): ?>
-                            <a href="stock.php" class="btn btn-sm btn-white border fw-bold px-3 shadow-sm" style="font-size: 0.75rem;"><i class="bi bi-arrow-left me-1"></i> Tous les sites</a>
+
+                        <?php if ($is_superadmin && ($site_id || $search)): ?>
+                            <a href="stock.php" class="btn btn-sm btn-white border fw-bold px-3 shadow-sm" style="font-size: 0.75rem;"><i class="bi bi-arrow-left me-1"></i> Retour</a>
                         <?php endif; ?>
                     </div>
                 </div>
 
-                <?php if ($view_mode === 'cards'): ?>
+                <?php if ($view_mode === 'sites'): ?>
                     <div class="row">
                         <?php foreach ($stats_sites as $s): ?>
                         <div class="col-md-6 col-xl-3 mb-3">
-                            <div class="card h-100 shadow-sm border-0 site-card-mini" onclick="location.href='stock.php?site_id=<?= $s['site_id'] ?>'">
-                                <div class="card-body p-3">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <div class="bg-light p-2 rounded-2 text-etasi-dark"><i class="bi bi-geo-alt-fill"></i></div>
+                            <div class="card h-100 shadow-sm border-0 site-card-mini" style="cursor: pointer; transition: transform 0.2s;" onclick="location.href='stock.php?site_id=<?= $s['site_id'] ?>'">
+                                <div class="card-body p-3 text-center">
+                                    <div class="bg-light p-3 rounded-circle text-etasi-dark d-inline-block mb-3"><i class="bi bi-geo-alt-fill fs-4"></i></div>
+                                    <h6 class="fw-bold text-etasi-dark mb-1"><?= htmlspecialchars((string)($s['nom_site'] ?? '')) ?></h6>
+                                    <div class="mb-2">
                                         <?php if ($s['nb_alertes'] > 0): ?>
-                                            <span class="badge bg-danger text-white rounded-pill" style="font-size: 0.6rem;"><?= $s['nb_alertes'] ?> Alertes</span>
+                                            <span class="badge bg-etasi-rose text-white rounded-pill" style="font-size: 0.6rem;"><?= $s['nb_alertes'] ?> Alertes</span>
                                         <?php else: ?>
-                                            <span class="badge bg-success text-white rounded-pill" style="font-size: 0.6rem;">OK</span>
+                                            <span class="badge bg-etasi-emerald text-white rounded-pill" style="font-size: 0.6rem;">OK</span>
                                         <?php endif; ?>
                                     </div>
-                                    <h6 class="fw-bold text-etasi-dark mb-1"><?= htmlspecialchars((string)($s['nom_site'] ?? '')) ?></h6>
-                                    <p class="text-muted mb-0" style="font-size: 0.7rem;"><?= $s['nb_articles'] ?> références</p>
+                                    <p class="text-muted mb-0" style="font-size: 0.75rem;"><?= $s['nb_articles'] ?> références en stock</p>
                                 </div>
                             </div>
                         </div>
                         <?php endforeach; ?>
                     </div>
+
+                <?php elseif ($view_mode === 'locations'): ?>
+                    <div class="row">
+                        <?php foreach ($locations_list as $loc): ?>
+                        <div class="col-md-6 col-xl-3 mb-3">
+                            <div class="card h-100 shadow-sm border-0" style="cursor: pointer; transition: transform 0.2s;" onclick="location.href='stock.php?site_id=<?= $active_site_id ?>&location_id=<?= $loc['id'] ?>'">
+                                <div class="card-body p-3 text-center">
+                                    <div class="bg-primary bg-opacity-10 p-3 rounded-circle text-primary d-inline-block mb-3"><i class="bi bi-shop fs-4"></i></div>
+                                    <h6 class="fw-bold text-etasi-dark mb-1"><?= htmlspecialchars((string)($loc['nom_location'] ?? '')) ?></h6>
+                                    <span class="badge bg-light text-dark border mb-2" style="font-size: 0.6rem;"><?= $loc['type_location'] ?></span>
+                                    <p class="text-muted mb-0" style="font-size: 0.75rem;"><?= $loc['nb_articles'] ?> articles</p>
+                                </div>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                        <?php if (empty($locations_list)): ?>
+                            <div class="col-12 text-center py-5">
+                                <p class="text-muted">Aucun magasin configuré pour ce site.</p>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+
                 <?php else: ?>
-                    <!-- FILTER LABELS ROW -->
+                    <!-- ARTICLES VIEW (Same table as before, just filtered) -->
                     <form method="GET" id="filterForm" class="row mb-3 g-2 text-muted fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">
+                        <input type="hidden" name="site_id" value="<?= $active_site_id ?>">
                         <div class="col-3">
                             CODE / DESIGNATION<br>
                             <input type="text" name="q" class="form-control form-control-sm border-0 bg-transparent p-0 text-secondary fw-normal" placeholder="Rechercher..." value="<?= htmlspecialchars((string)($search ?? '')) ?>" onchange="this.form.submit()">
@@ -295,10 +369,10 @@ require_once 'includes/header.php';
                             </thead>
                             <tbody>
                                 <?php foreach ($articles as $art):
-                                    $is_alert = $art['stock_actuel'] <= $art['seuil_alerte'];
+                                    $is_alert = $art['stock_actuel'] <= ($art['seuil_alerte'] ?? 0);
                                 ?>
-                                <tr class="<?= $is_alert ? 'bg-danger bg-opacity-10' : '' ?>">
-                                    <td class="ps-3 fw-bold text-primary"><?= htmlspecialchars((string)($art['code_article'] ?? '')) ?></td>
+                                <tr class="<?= $is_alert ? 'bg-danger bg-opacity-10' : '' ?>" style="cursor: pointer;" onclick="location.href='article_view.php?id=<?= $art['id'] ?>'">
+                                    <td class="ps-3 fw-bold text-etasi-royal"><?= htmlspecialchars((string)($art['code_article'] ?? '')) ?></td>
                                     <td>
                                         <div class="fw-bold"><?= htmlspecialchars((string)($art['designation'] ?? '')) ?></div>
                                         <div class="text-muted" style="font-size: 0.65rem;"><?= htmlspecialchars((string)($art['famille'] ?? '')) ?> / <?= htmlspecialchars((string)($art['sous_famille'] ?? '')) ?></div>
@@ -309,12 +383,12 @@ require_once 'includes/header.php';
                                         </span>
                                     </td>
                                     <td class="text-center">
-                                        <span class="fw-bold fs-6 <?= $is_alert ? 'text-danger' : 'text-success' ?>"><?= $art['stock_actuel'] ?></span>
+                                        <span class="fw-bold fs-6 <?= $is_alert ? 'text-etasi-rose' : 'text-etasi-emerald' ?>"><?= $art['stock_actuel'] ?></span>
                                     </td>
                                     <td class="text-center text-muted"><?= $art['seuil_alerte'] ?></td>
                                     <td class="text-end pe-3 fw-bold"><?= number_format($art['valeur_oem'] ?: 0, 0, '.', ' ') ?> <small>FCFA</small></td>
-                                    <td class="text-center">
-                                        <?php if (!$is_superadmin): ?>
+                                    <td class="text-center" onclick="event.stopPropagation();">
+                                        <?php if (!$is_superadmin || ($is_superadmin && $active_site_id == $user_id)): ?>
                                             <div class="d-flex justify-content-center gap-2">
                                                 <button class="btn btn-sm btn-action-in py-1 px-2 rounded-2 shadow-sm" title="Entrée en stock" onclick="openMvtModal(<?= $art['id'] ?>, '<?= addslashes($art['designation']) ?>', 'ENTREE', '<?= $art['location_id'] ?>')">
                                                     <i class="bi bi-plus-lg"></i>
@@ -342,16 +416,18 @@ require_once 'includes/header.php';
     <div class="modal-dialog">
         <form method="POST" class="modal-content border-0 shadow">
             <input type="hidden" name="action" value="add_location">
+            <input type="hidden" name="target_admin_id" value="<?= $active_site_id ?>">
             <div class="modal-header bg-dark text-white border-0">
                 <h6 class="modal-title fw-bold"><i class="bi bi-shop me-2"></i> NOUVEAU MAGASIN / EMPLACEMENT</h6>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-            <div class="modal-body p-4">
-                <div class="mb-3">
+            <div class="modal-body p-4 text-center">
+                <p class="text-muted small mb-4">Création d'un nouvel emplacement pour <strong><?= htmlspecialchars((string)$current_site_name) ?></strong></p>
+                <div class="mb-3 text-start">
                     <label class="form-label small fw-bold text-muted">NOM DU MAGASIN</label>
                     <input type="text" name="nom_location" class="form-control" placeholder="Ex: Magasin Central, Container A1..." required>
                 </div>
-                <div class="mb-0">
+                <div class="mb-0 text-start">
                     <label class="form-label small fw-bold text-muted">TYPE D'EMPLACEMENT</label>
                     <select name="type_location" class="form-select">
                         <option value="LOGISTIQUE">LOGISTIQUE / STOCK</option>
@@ -372,11 +448,14 @@ require_once 'includes/header.php';
     <div class="modal-dialog modal-lg">
         <form method="POST" class="modal-content border-0 shadow">
             <input type="hidden" name="action" value="add_article">
+            <input type="hidden" name="target_admin_id" value="<?= $active_site_id ?>">
+            <input type="hidden" name="location_id" value="<?= $filter_location ?>">
             <div class="modal-header bg-dark text-white border-0">
                 <h6 class="modal-title fw-bold"><i class="bi bi-plus-circle me-2"></i> CRÉATION NOUVEL ARTICLE</h6>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4">
+                <p class="text-muted small mb-4">Ajout d'un article dans le magasin <strong><?= htmlspecialchars((string)$current_location_name) ?></strong> de <strong><?= htmlspecialchars((string)$current_site_name) ?></strong></p>
                 <div class="row g-3">
                     <div class="col-md-4">
                         <label class="form-label small fw-bold text-muted">CODE ARTICLE</label>
@@ -396,20 +475,11 @@ require_once 'includes/header.php';
                         <input type="text" name="sous_famille" class="form-control">
                     </div>
 
-                    <div class="col-md-4">
-                        <label class="form-label small fw-bold text-muted">MAGASIN PAR DÉFAUT</label>
-                        <select name="location_id" class="form-select">
-                            <option value="">-- Sélectionner --</option>
-                            <?php foreach($site_locations as $loc): ?>
-                                <option value="<?= $loc['id'] ?>"><?= htmlspecialchars((string)$loc['nom_location']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label class="form-label small fw-bold text-muted">SEUIL ALERTE</label>
                         <input type="number" name="seuil" class="form-control" value="5">
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label class="form-label small fw-bold text-muted">CRITICITÉ</label>
                         <select name="criticite" class="form-select">
                             <option value="Faible">Faible</option>
@@ -500,16 +570,16 @@ function openMvtModal(id, name, type, currentLocId = '') {
 
     if(type === 'ENTREE') {
         t.innerHTML = '<i class="bi bi-arrow-down-left-square me-2"></i> ENTRÉE EN STOCK';
-        h.style.backgroundColor = '#059669';
+        h.style.backgroundColor = '#10b981';
         h.className = "modal-header text-white py-3 border-0";
-        b.style.backgroundColor = '#059669';
+        b.style.backgroundColor = '#10b981';
         b.className = "btn w-100 fw-bold py-2 text-white shadow-sm border-0";
     }
     else {
         t.innerHTML = '<i class="bi bi-arrow-up-right-square me-2"></i> SORTIE DE STOCK';
-        h.style.backgroundColor = '#e11d48';
+        h.style.backgroundColor = '#f43f5e';
         h.className = "modal-header text-white py-3 border-0";
-        b.style.backgroundColor = '#e11d48';
+        b.style.backgroundColor = '#f43f5e';
         b.className = "btn w-100 fw-bold py-2 text-white shadow-sm border-0";
     }
     new bootstrap.Modal(document.getElementById('modalMouvement')).show();

@@ -27,15 +27,15 @@ function has_permission($permission) {
     $perms = [
         ROLE_ADMIN => [
             'view_dashboard', 'manage_users', 'manage_machines', 'manage_locations',
-            'manage_stock', 'manage_achats', 'manage_maintenance', 'view_maintenance', 'view_machines', 'view_stock',
+            'manage_stock', 'manage_achats', 'view_achats', 'manage_fournisseurs', 'view_machines', 'view_stock',
             'view_all_site_data', 'edit_all', 'delete_all', 'add_fuel', 'add_compteur'
         ],
         ROLE_MANAGER => [
-            'view_dashboard', 'manage_machines', 'manage_stock', 'manage_maintenance', 'view_maintenance', 'view_machines', 'view_stock',
+            'view_dashboard', 'manage_machines', 'manage_stock', 'view_achats', 'view_machines', 'view_stock',
             'view_all_site_data', 'edit_all', 'add_fuel', 'add_compteur'
         ],
         ROLE_USER => [
-            'view_dashboard', 'view_machines', 'view_stock', 'view_maintenance',
+            'view_dashboard', 'view_machines', 'view_stock',
             'add_fuel', 'add_compteur'
         ],
     ];

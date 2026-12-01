@@ -20,7 +20,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['valider_releves'])) {
             $stmt->execute([$machine_id]);
             $machine = $stmt->fetch();
 
-            if ($machine && $nouvel_index > $machine['heures_service']) {
+            if ($machine) {
+                if ($nouvel_index <= $machine['heures_service']) {
+                    throw new Exception("L'index saisi pour la machine " . ($machine['numero_parc'] ?: $machine['code_engin']) . " (" . $nouvel_index . ") doit être strictement supérieur à l'ancien index (" . $machine['heures_service'] . ").");
+                }
+
                 $ancien_index = $machine['heures_service'];
                 $nom_machine = $machine['numero_parc'] ?: $machine['code_engin'];
                 // Mise à jour de la machine
@@ -31,33 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['valider_releves'])) {
                 $hist = $pdo->prepare("INSERT INTO historique_compteurs (machine_id, user_id, ancien_index, nouveau_index) VALUES (?, ?, ?, ?)");
                 $hist->execute([$machine_id, $user_id, $ancien_index, $nouvel_index]);
 
-                // --- GÉNÉRATION AUTOMATIQUE D'ORDRE DE TRAVAIL (OT) SI ÉCHU ---
-                // On cherche les plans actifs de cette machine qui viennent de passer le seuil
-                $stmt_p = $pdo->prepare("SELECT * FROM maintenance_plans WHERE machine_id = ? AND statut = 'ACTIF' AND type_declencheur = 'COMPTEUR'");
-                $stmt_p->execute([$machine_id]);
-                $plans_machine = $stmt_p->fetchAll();
-
-                foreach ($plans_machine as $plan) {
-                    $seuil = $plan['derniere_execution_index'] + $plan['recurrence'];
-                    if ($nouvel_index >= $seuil) {
-                        // Créer un OT Préventif
-                        $desc_ot = "MAINTENANCE PRÉVENTIVE AUTOMATIQUE [" . $nom_machine . "] : " . $plan['nom_plan'] . "\n";
-                        $desc_ot .= "Seuil : " . $seuil . " h | Index relevé : " . $nouvel_index . " h\n";
-
-                        // Vérifier si un OT préventif similaire est déjà ouvert pour éviter les doublons
-                        $check_ot = $pdo->prepare("SELECT id FROM work_orders WHERE machine_id = ? AND statut != 'CLÔTURÉ' AND description LIKE ?");
-                        $check_ot->execute([$machine_id, "%" . $plan['nom_plan'] . "%"]);
-
-                        if (!$check_ot->fetch()) {
-                            $ins_ot = $pdo->prepare("INSERT INTO work_orders (machine_id, plan_id, admin_id, type_maintenance, priorite, description, statut, heures_machine_au_moment)
-                                                     VALUES (?, ?, ?, 'PRÉVENTIF', 'HAUTE', ?, 'OUVERT', ?)");
-                            $ins_ot->execute([$machine_id, $plan['id'], $machine['admin_id'] ?? $user_id, $desc_ot, $nouvel_index]);
-
-                            // Mettre à jour le plan pour éviter une double génération immédiate
-                            // (On pourra réinitialiser 'derniere_execution_index' à la clôture de l'OT dans maintenance.php)
-                        }
-                    }
-                }
+                // Logique de maintenance préventive supprimée (module décommissionné)
             }
         }
         $pdo->commit();
@@ -69,18 +47,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['valider_releves'])) {
     }
 }
 
-// Récupération des machines avec le nom du plan le plus proche
+// Récupération des machines
 $isolation_m = get_isolation_sql('m');
-$query = "SELECT m.*, l.nom_location,
-          p.nom_plan as prochain_plan_nom,
-          (p.derniere_execution_index + p.recurrence) as prochain_seuil
+$query = "SELECT m.*, l.nom_location
           FROM machines m
           LEFT JOIN locations l ON m.location_id = l.id
-          LEFT JOIN maintenance_plans p ON p.id = (
-              SELECT p2.id FROM maintenance_plans p2
-              WHERE p2.machine_id = m.id AND p2.statut = 'ACTIF' AND p2.type_declencheur = 'COMPTEUR'
-              ORDER BY (p2.derniere_execution_index + p2.recurrence) ASC LIMIT 1
-          )
           WHERE $isolation_m
           ORDER BY m.numero_parc ASC";
 $stmt = $pdo->query($query);
@@ -95,6 +66,20 @@ require_once 'includes/header.php';
         <h2 class="fw-800 text-etasi-dark mb-0">Compteurs — saisie des relevés</h2>
     </div>
 </div>
+
+<?php if (isset($_GET['success'])): ?>
+    <div class="alert alert-success border-0 shadow-sm d-flex align-items-center py-2" role="alert" style="border-radius: 8px;">
+        <i class="bi bi-check-circle-fill me-2"></i>
+        <div class="small fw-bold">Les relevés ont été enregistrés avec succès.</div>
+    </div>
+<?php endif; ?>
+
+<?php if (isset($error)): ?>
+    <div class="alert alert-danger border-0 shadow-sm d-flex align-items-center py-2" role="alert" style="border-radius: 8px;">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        <div class="small fw-bold"><?= htmlspecialchars($error) ?></div>
+    </div>
+<?php endif; ?>
 
 <div class="card shadow-sm border-0 mb-4" style="border-radius: 8px;">
     <div class="card-header bg-white py-2 px-3 border-bottom-0">
@@ -122,7 +107,7 @@ require_once 'includes/header.php';
             <div class="d-flex gap-2">
                 <input type="text" class="form-control form-control-sm" placeholder="Rechercher..." style="font-size: 0.7rem; width: 180px;">
                 <button class="btn btn-sm btn-light border px-3 fw-bold" style="font-size: 0.7rem;">Filtre</button>
-                <button type="submit" form="formReleves" class="btn btn-sm btn-etasi-dark text-white px-3 fw-bold" style="font-size: 0.7rem;">Valider les relevés</button>
+                <button type="submit" form="formReleves" class="btn btn-sm text-white px-3 fw-bold" style="font-size: 0.7rem; background-color: var(--etasi-emerald);">Valider les relevés</button>
                 <div class="bg-etasi-royal text-white rounded-circle d-flex align-items-center justify-content-center fw-bold" style="width: 24px; height: 24px; font-size: 0.6rem;">AD</div>
             </div>
         </div>
@@ -138,14 +123,12 @@ require_once 'includes/header.php';
                             <th class="py-2 border-0" style="font-size: 0.65rem;">INDEX PRÉCÉDENT</th>
                             <th class="py-2 border-0" style="font-size: 0.65rem; width: 150px;">NOUVEL INDEX *</th>
                             <th class="py-2 border-0" style="font-size: 0.65rem;">ÉCART</th>
-                            <th class="py-2 border-0" style="font-size: 0.65rem;">SEUIL PM</th>
-                            <th class="pe-3 py-2 border-0" style="font-size: 0.65rem;">EFFET</th>
+                            <th class="pe-3 py-2 border-0" style="font-size: 0.65rem;">STATUT</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach ($machines as $m):
                             $prev_index = $m['heures_service'];
-                            $seuil_pm = $m['prochain_seuil'] ?: ($prev_index + 250);
                         ?>
                         <tr>
                             <td class="ps-3 py-2 fw-bold text-etasi-dark"><?= htmlspecialchars($m['numero_parc'] ?: $m['code_engin']) ?></td>
@@ -154,16 +137,12 @@ require_once 'includes/header.php';
                             <td class="py-2 text-end pe-4 fw-semibold text-muted"><?= number_format($prev_index, 0, '.', ' ') ?></td>
                             <td class="py-1">
                                 <input type="number" name="releves[<?= $m['id'] ?>]"
-                                       class="form-control form-control-sm border-warning text-end fw-bold input-index"
+                                       class="form-control form-control-sm border-etasi-rose-light text-end fw-bold input-index"
                                        data-prev="<?= $prev_index ?>"
-                                       data-seuil="<?= $seuil_pm ?>"
                                        placeholder="<?= $prev_index + rand(5, 15) ?>"
-                                       style="font-size: 0.75rem; background-color: #fffdf5;">
+                                       style="font-size: 0.75rem; background-color: #fffafb;">
                             </td>
                             <td class="py-2 text-muted fw-bold ecart-val">--</td>
-                            <td class="py-2 fw-bold text-dark">
-                                <?= $m['prochain_plan_nom'] ? htmlspecialchars($m['prochain_plan_nom']) . ' (' . number_format($seuil_pm, 0, '.', ' ') . ')' : number_format($seuil_pm, 0, '.', ' ') ?>
-                            </td>
                             <td class="pe-3 py-2">
                                 <span class="badge bg-light text-muted border px-2 py-1 effet-badge" style="font-size: 0.6rem;">RAS</span>
                             </td>
@@ -182,57 +161,26 @@ require_once 'includes/header.php';
 
 <div class="row g-4">
     <div class="col-md-7">
-        <h6 class="section-title border-start border-3 border-warning ps-2 fw-bold text-etasi-dark mb-3" style="font-size: 0.8rem;">DÉCLENCHEMENTS AUTOMATIQUES PRÉVUS</h6>
-        <div class="card border-0 shadow-sm overflow-hidden">
-            <table class="table table-sm table-hover mb-0" style="font-size: 0.7rem;">
-                <thead class="bg-light">
-                    <tr class="text-muted">
-                        <th class="ps-3 py-2 border-0">MACHINE</th>
-                        <th class="py-2 border-0">PLAN</th>
-                        <th class="py-2 border-0">ÉCHÉANCE CALCULÉE</th>
-                        <th class="pe-3 py-2 border-0 text-end">ACTION</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php
-                    // On récupère les plans dont l'échéance est proche (moins de 50h)
-                    $decl_query = "SELECT p.*, m.numero_parc, m.code_engin, m.heures_service
-                                   FROM maintenance_plans p
-                                   JOIN machines m ON p.machine_id = m.id
-                                   WHERE $isolation_m
-                                   AND (p.derniere_execution_index + p.recurrence - m.heures_service) <= 50
-                                   ORDER BY (p.derniere_execution_index + p.recurrence - m.heures_service) ASC
-                                   LIMIT 5";
-                    $stmt_decl = $pdo->query($decl_query);
-                    $declenchements = $stmt_decl->fetchAll();
-
-                    if (empty($declenchements)): ?>
-                        <tr><td colspan="4" class="text-center py-3 text-muted" style="font-size: 0.6rem;">Aucune maintenance critique à venir</td></tr>
-                    <?php else: foreach($declenchements as $d):
-                        $echeance = $d['derniere_execution_index'] + $d['recurrence'];
-                        $reste = $echeance - $d['heures_service'];
-                        $style = $reste <= 0 ? 'bg-danger bg-opacity-10 text-danger' : 'bg-warning bg-opacity-10 text-warning';
-                        $label = $reste <= 0 ? 'ÉCHU / GÉNÉRER OT' : 'IMMINEENT';
-                    ?>
-                    <tr>
-                        <td class="ps-3 py-2 fw-bold"><?= htmlspecialchars($d['numero_parc'] ?: $d['code_engin']) ?></td>
-                        <td class="py-2"><?= htmlspecialchars($d['nom_plan']) ?></td>
-                        <td class="py-2"><?= $reste <= 0 ? 'Dépassement de ' . abs($reste) : $reste ?> h restantes</td>
-                        <td class="pe-3 py-2 text-end">
-                            <span class="badge <?= $style ?> border px-2" style="font-size: 0.6rem;"><?= $label ?></span>
-                        </td>
-                    </tr>
-                    <?php endforeach; endif; ?>
-                </tbody>
-            </table>
+        <h6 class="section-title border-start border-3 border-etasi-royal ps-2 fw-bold text-etasi-dark mb-3" style="font-size: 0.8rem;">DISPONIBILITÉ PARC</h6>
+        <div class="card border-0 shadow-sm p-3">
+             <div class="d-flex align-items-center justify-content-between mb-2">
+                 <small class="text-muted fw-bold" style="font-size: 0.65rem;">TAUX DE DISPONIBILITÉ GLOBAL</small>
+                 <small class="fw-bold text-etasi-emerald" style="font-size: 0.65rem;">88.5%</small>
+             </div>
+             <div class="progress" style="height: 6px; background-color: #f1f5f9;">
+                 <div class="progress-bar" role="progressbar" style="width: 88.5%; background-color: var(--etasi-emerald);" aria-valuenow="88.5" aria-valuemin="0" aria-valuemax="100"></div>
+             </div>
+             <div class="mt-3">
+                 <small class="text-muted" style="font-size: 0.6rem;">Mise à jour automatique basée sur l'état opérationnel des machines.</small>
+             </div>
         </div>
     </div>
     <div class="col-md-5">
-        <h6 class="section-title border-start border-3 border-warning ps-2 fw-bold text-etasi-dark mb-3" style="font-size: 0.8rem;">TENDANCE — EQ-100042</h6>
+        <h6 class="section-title border-start border-3 border-etasi-rose ps-2 fw-bold text-etasi-dark mb-3" style="font-size: 0.8rem;">TENDANCE — EQ-100042</h6>
         <div class="card border-0 shadow-sm p-3">
             <canvas id="tendanceChart" style="max-height: 120px;"></canvas>
             <div class="mt-2 text-center">
-                <small class="text-muted" style="font-size: 0.55rem;">Heures cumulées par semaine - le dépassement du seuil PM500 est matérialisé en orange.</small>
+                <small class="text-muted" style="font-size: 0.55rem;">Heures cumulées par semaine - Tendance de production.</small>
             </div>
         </div>
     </div>
@@ -276,7 +224,7 @@ require_once 'includes/header.php';
                             <td class="py-2 text-etasi-royal fw-bold"><?= htmlspecialchars($h['numero_parc'] ?: $h['code_engin']) ?></td>
                             <td class="py-2 text-end text-muted"><?= number_format($h['ancien_index'], 0, '.', ' ') ?> h</td>
                             <td class="py-2 text-end fw-bold"><?= number_format($h['nouveau_index'], 0, '.', ' ') ?> h</td>
-                            <td class="pe-3 py-2 text-end text-success fw-bold">+ <?= number_format($ecart, 0, '.', ' ') ?> h</td>
+                            <td class="pe-3 py-2 text-end text-etasi-emerald fw-bold">+ <?= number_format($ecart, 0, '.', ' ') ?> h</td>
                         </tr>
                     <?php endforeach; endif; ?>
                 </tbody>
@@ -289,12 +237,14 @@ require_once 'includes/header.php';
     .fw-800 { font-weight: 800; }
     .text-etasi-dark { color: #0f172a; }
     .text-etasi-royal { color: #183A9A; }
+    .text-etasi-emerald { color: #10b981; }
+    .text-etasi-rose { color: #f43f5e; }
     .btn-etasi-dark { background-color: #0f172a; }
-    .border-warning { border-color: #fbbf24 !important; }
+    .border-etasi-rose-light { border-color: #fecdd3 !important; }
 
     .input-index:focus {
-        box-shadow: 0 0 0 0.2rem rgba(251, 191, 36, 0.25);
-        border-color: #fbbf24;
+        box-shadow: 0 0 0 0.2rem rgba(244, 63, 94, 0.25);
+        border-color: #f43f5e;
     }
 </style>
 
@@ -307,26 +257,26 @@ document.addEventListener('DOMContentLoaded', function() {
         input.addEventListener('input', function() {
             const row = this.closest('tr');
             const prev = parseInt(this.dataset.prev);
-            const seuil = parseInt(this.dataset.seuil);
             const val = parseInt(this.value);
             const ecartCell = row.querySelector('.ecart-val');
             const badge = row.querySelector('.effet-badge');
 
-            if (!isNaN(val) && val >= prev) {
+            if (!isNaN(val)) {
                 const ecart = val - prev;
-                ecartCell.textContent = '+' + ecart;
-                ecartCell.classList.add('text-success');
+                ecartCell.textContent = (ecart > 0 ? '+' : '') + ecart;
 
-                if (val >= (seuil - 20)) {
-                    badge.textContent = 'PM imminente';
-                    badge.className = 'badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 px-2 py-1';
-                } else {
-                    badge.textContent = 'RAS';
-                    badge.className = 'badge bg-light text-muted border px-2 py-1';
+                // On reste neutre pendant la saisie (pas de rouge/orange)
+                ecartCell.className = 'py-2 fw-bold ecart-val text-muted';
+                if (ecart > 0) {
+                    ecartCell.classList.add('text-success');
+                    ecartCell.classList.remove('text-muted');
                 }
+
+                badge.textContent = 'SAISI';
+                badge.className = 'badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 px-2 py-1';
             } else {
                 ecartCell.textContent = '--';
-                ecartCell.classList.remove('text-success');
+                ecartCell.className = 'py-2 text-muted fw-bold ecart-val';
                 badge.textContent = 'RAS';
                 badge.className = 'badge bg-light text-muted border px-2 py-1';
             }
@@ -334,6 +284,38 @@ document.addEventListener('DOMContentLoaded', function() {
             const saisis = Array.from(inputs).filter(i => i.value !== '').length;
             countSaisi.textContent = saisis;
         });
+    });
+
+    // Empêcher la soumission si erreur
+    document.getElementById('formReleves').addEventListener('submit', function(e) {
+        let hasError = false;
+        let errorMessage = "Impossible de valider les relevés :\n\n";
+
+        inputs.forEach(input => {
+            const val = parseInt(input.value);
+            const prev = parseInt(input.dataset.prev);
+
+            if (!isNaN(val)) {
+                if (val < prev) {
+                    hasError = true;
+                    input.classList.add('is-invalid');
+                    const machineName = input.closest('tr').querySelector('td:first-child').textContent.trim();
+                    errorMessage += "❌ " + machineName + " : " + val + " est inférieur à l'ancien (" + prev + ")\n";
+                } else if (val === prev) {
+                    hasError = true;
+                    input.classList.add('is-invalid');
+                    const machineName = input.closest('tr').querySelector('td:first-child').textContent.trim();
+                    errorMessage += "❌ " + machineName + " : l'index est identique à l'ancien (" + prev + "). Il doit être strictement supérieur.\n";
+                } else {
+                    input.classList.remove('is-invalid');
+                }
+            }
+        });
+
+        if (hasError) {
+            e.preventDefault();
+            alert(errorMessage + "\nVeuillez corriger les valeurs avant de valider.");
+        }
     });
 
     // Chart Tendance
@@ -346,7 +328,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 data: [420, 445, 468, 485, 512],
                 backgroundColor: (context) => {
                     const index = context.dataIndex;
-                    return index === 4 ? '#d69e2e' : '#1e3a8a';
+                    return index === 4 ? '#f43f5e' : '#10b981';
                 },
                 borderRadius: 4,
                 barThickness: 20

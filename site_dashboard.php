@@ -10,7 +10,7 @@ $nom_site = $_SESSION['nom'] ?? 'Site Mandiana';
 // Mais pour satisfaire la demande, on affiche le dashboard du site principal de l'user
 $admin_id = $user_id;
 
-// Données pour les compteurs
+// 1. COMPTEURS HAUTS
 $stmt = $pdo->prepare("SELECT COUNT(*) as total,
     SUM(CASE WHEN etat = 'OPÉRATIONNEL' THEN 1 ELSE 0 END) as en_service,
     SUM(CASE WHEN etat != 'OPÉRATIONNEL' THEN 1 ELSE 0 END) as indisponibles
@@ -18,41 +18,112 @@ $stmt = $pdo->prepare("SELECT COUNT(*) as total,
 $stmt->execute([$admin_id]);
 $stats_machines = $stmt->fetch();
 
-$stmt = $pdo->prepare("SELECT COUNT(*) as total,
-    SUM(CASE WHEN priorite IN ('HAUTE', 'CRITIQUE') AND statut != 'CLÔTURÉ' THEN 1 ELSE 0 END) as urgent
-    FROM work_orders WHERE admin_id = ? AND statut != 'CLÔTURÉ'");
+// 2. ALERTES LOGISTIQUES (Stock critique)
+$stmt = $pdo->prepare("SELECT designation, code_article, stock_actuel, seuil_alerte FROM articles WHERE admin_id = ? AND stock_actuel <= seuil_alerte ORDER BY stock_actuel ASC LIMIT 5");
 $stmt->execute([$admin_id]);
-$stats_ot = $stmt->fetch();
+$alertes_logistiques = $stmt->fetchAll();
 
-$stmt = $pdo->prepare("SELECT COUNT(*) as alerte FROM articles WHERE admin_id = ? AND stock_actuel <= seuil_alerte");
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM articles WHERE admin_id = ? AND stock_actuel <= seuil_alerte");
 $stmt->execute([$admin_id]);
 $nb_alertes_stock = $stmt->fetchColumn();
 
-$stmt = $pdo->prepare("SELECT SUM(montant_consomme) as consomme, SUM(montant_alloue) as alloue FROM budgets WHERE admin_id = ? AND statut = 'ACTIF'");
+// 3. BUDGET
+$stmt = $pdo->prepare("SELECT SUM(montant_consomme) as consomme, SUM(montant_alloue) as alloue, SUM(montant_engage) as engage FROM budgets WHERE admin_id = ? AND statut = 'ACTIF'");
 $stmt->execute([$admin_id]);
 $budget = $stmt->fetch();
 $budget_consomme = $budget['consomme'] ?? 0;
-$budget_total = $budget['alloue'] ?? 1; // avoid div by zero
+$budget_engage = $budget['engage'] ?? 0;
+$budget_total = $budget['alloue'] ?? 1;
 $budget_pct = round(($budget_consomme / $budget_total) * 100);
+$budget_engage_pct = round(($budget_engage / $budget_total) * 100);
 
-// Machines arrêtées
-$stmt = $pdo->prepare("SELECT m.*, wo.description as cause, wo.date_creation
+// 4. ARRÊTS EN COURS
+$stmt = $pdo->prepare("SELECT m.*, ot.objet as cause, ot.date_creation as date_ot
     FROM machines m
-    LEFT JOIN work_orders wo ON m.id = wo.machine_id AND wo.statut != 'CLÔTURÉ'
+    LEFT JOIN work_orders ot ON m.id = ot.machine_id AND ot.statut NOT IN ('TERMINÉ', 'CLÔTURÉ', 'ANNULÉ')
     WHERE m.admin_id = ? AND m.etat != 'OPÉRATIONNEL'
-    LIMIT 3");
+    ORDER BY ot.date_creation DESC");
 $stmt->execute([$admin_id]);
 $arrets_en_cours = $stmt->fetchAll();
 
-// OT à traiter aujourd'hui
-$stmt = $pdo->prepare("SELECT wo.*, m.code_engin
-    FROM work_orders wo
-    JOIN machines m ON wo.machine_id = m.id
-    WHERE wo.admin_id = ? AND wo.statut != 'CLÔTURÉ'
-    ORDER BY CASE priorite WHEN 'CRITIQUE' THEN 1 WHEN 'HAUTE' THEN 2 WHEN 'MOYENNE' THEN 3 ELSE 4 END ASC
-    LIMIT 5");
+// 5. DISPONIBILITÉ PAR FAMILLE
+$stmt = $pdo->prepare("
+    SELECT type_engin,
+           COUNT(*) as total,
+           SUM(CASE WHEN etat = 'OPÉRATIONNEL' THEN 1 ELSE 0 END) as dispo
+    FROM machines
+    WHERE admin_id = ?
+    GROUP BY type_engin
+");
 $stmt->execute([$admin_id]);
-$ot_today = $stmt->fetchAll();
+$dispo_famille = $stmt->fetchAll();
+
+// 6. RÉPARTITION DES TEMPS D'ARRÊT (Basé sur les OT ouverts)
+$stmt = $pdo->prepare("
+    SELECT statut, COUNT(*) as nb
+    FROM work_orders
+    WHERE admin_id = ? AND statut NOT IN ('TERMINÉ', 'CLÔTURÉ', 'ANNULÉ')
+    GROUP BY statut
+");
+$stmt->execute([$admin_id]);
+$repartition_ot = $stmt->fetchAll();
+
+// 7. ARRÊTS DES 7 DERNIERS JOURS (Simulation basée sur les dates de création d'OT si pas d'historique d'état)
+$stmt = $pdo->prepare("
+    SELECT DATE(date_creation) as jour, COUNT(*) as nb_arrets
+    FROM work_orders
+    WHERE admin_id = ? AND date_creation >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+    GROUP BY DATE(date_creation)
+    ORDER BY jour ASC
+");
+$stmt->execute([$admin_id]);
+$arrets_7j = $stmt->fetchAll();
+
+// 8. ALERTES OPÉRATIONNELLES (Machines en panne ou pannes critiques)
+$stmt = $pdo->prepare("SELECT m.code_engin, m.designation, ot.priorite, ot.objet
+    FROM machines m
+    JOIN work_orders ot ON m.id = ot.machine_id
+    WHERE m.admin_id = ? AND m.etat = 'EN PANNE' AND ot.priorite IN ('HAUTE', 'TRÈS HAUTE')
+    LIMIT 3");
+$stmt->execute([$admin_id]);
+$alertes_op = $stmt->fetchAll();
+
+// 9. GÉOLOCALISATION DES SITES
+$stmt = $pdo->prepare("SELECT id, nom_location, latitude, longitude, type_location FROM locations WHERE admin_id = ? AND latitude IS NOT NULL");
+$stmt->execute([$admin_id]);
+$site_locations = $stmt->fetchAll();
+
+// 10. POSITION DES MACHINES (Liées aux localisations)
+$stmt = $pdo->prepare("SELECT m.id, m.code_engin, m.etat, l.latitude, l.longitude, l.nom_location
+    FROM machines m
+    JOIN locations l ON m.location_id = l.id
+    WHERE m.admin_id = ? AND l.latitude IS NOT NULL");
+$stmt->execute([$admin_id]);
+$machines_geo = $stmt->fetchAll();
+
+// Préparation des données pour les graphiques
+$labels_7j = [];
+$data_7j = [];
+for ($i = 6; $i >= 0; $i--) {
+    $date = date('Y-m-d', strtotime("-$i days"));
+    $labels_7j[] = date('D', strtotime($date)); // L, M, M...
+    $found = false;
+    foreach ($arrets_7j as $a) {
+        if ($a['jour'] == $date) {
+            $data_7j[] = (int)$a['nb_arrets'];
+            $found = true;
+            break;
+        }
+    }
+    if (!$found) $data_7j[] = 0;
+}
+
+$data_rep = [];
+$labels_rep = [];
+foreach ($repartition_ot as $rot) {
+    $data_rep[] = (int)$rot['nb'];
+    $labels_rep[] = str_replace('_', ' ', $rot['statut']);
+}
 
 // Liste des machines pour les actions rapides
 $stmt = $pdo->prepare("SELECT id, code_engin, designation FROM machines WHERE admin_id = ? ORDER BY code_engin ASC");
@@ -64,12 +135,12 @@ require_once 'includes/header.php';
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div class="d-flex align-items-center gap-2">
-        <span class="badge bg-warning text-dark fw-bold px-2 py-1" style="font-size: 0.7rem; border-radius: 4px;">ÉCRAN PRINCIPAL</span>
+        <span class="badge bg-etasi-emerald text-white fw-bold px-2 py-1" style="font-size: 0.7rem; border-radius: 4px;">ÉCRAN PRINCIPAL</span>
         <h5 class="mb-0 fw-bold text-etasi-dark">Tableau de bord — <?= htmlspecialchars($nom_site) ?></h5>
     </div>
     <div class="d-flex align-items-center gap-3" style="font-size: 0.7rem;">
         <span class="text-muted">Profil : <strong><?= $_SESSION['role'] ?></strong></span>
-        <span class="text-muted">Périmètre : <strong>Opérations Site</strong></span>
+        <span class="text-muted">Périmètre : <strong>Logistique & Opérations</strong></span>
         <span class="text-muted">Session active</span>
     </div>
 </div>
@@ -78,9 +149,9 @@ require_once 'includes/header.php';
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-0" style="font-size: 0.75rem;">
             <li class="breadcrumb-item"><a href="#" class="text-decoration-none text-muted">Accueil</a></li>
-            <li class="breadcrumb-item active fw-bold text-etasi-royal" aria-current="page">Tableau de bord site</li>
+            <li class="breadcrumb-item active fw-bold text-emerald" aria-current="page">Tableau de bord site</li>
             <li class="ms-3">
-                 <input type="text" class="form-control form-control-sm border-0 bg-white" placeholder="Rechercher une machine, un OT, un article..." style="width: 250px; font-size: 0.7rem; height: 24px; border-radius: 12px;">
+                 <input type="text" class="form-control form-control-sm border-0 bg-white" placeholder="Rechercher une machine, un article..." style="width: 250px; font-size: 0.7rem; height: 24px; border-radius: 12px;">
             </li>
         </ol>
     </nav>
@@ -89,7 +160,7 @@ require_once 'includes/header.php';
             <option>Période : 7 jours</option>
         </select>
         <button class="btn btn-sm btn-white border px-3 fw-bold text-dark" style="font-size: 0.7rem;" onclick="window.print()">Exporter PDF</button>
-        <button class="btn btn-sm btn-etasi-royal text-white fw-bold px-2" style="font-size: 0.7rem;" data-bs-toggle="modal" data-bs-target="#modalQuickActions">ACTIONS</button>
+        <button class="btn btn-sm btn-emerald text-white fw-bold px-2" style="font-size: 0.7rem;" data-bs-toggle="modal" data-bs-target="#modalQuickActions">ACTIONS</button>
     </div>
 </div>
 
@@ -120,7 +191,7 @@ require_once 'includes/header.php';
                     <button class="btn btn-outline-warning text-start d-flex align-items-center justify-content-between py-3 px-4" onclick="window.location='stock.php'">
                         <div>
                             <div class="fw-bold">Sortie de Pièces</div>
-                            <small class="text-muted">Déstockage pour une réparation</small>
+                            <small class="text-muted">Déstockage pour une opération</small>
                         </div>
                         <i class="bi bi-box-seam fs-4"></i>
                     </button>
@@ -135,7 +206,7 @@ require_once 'includes/header.php';
     <div class="modal-dialog">
         <form method="POST" action="machine_actions.php" class="modal-content border-0 shadow">
             <input type="hidden" name="action" value="add_fuel">
-            <div class="modal-header bg-etasi-royal text-white border-0">
+            <div class="modal-header bg-emerald text-white border-0">
                 <h6 class="modal-title fw-bold">ENREGISTRER UN PLEIN</h6>
                 <button type="button" class="btn-close btn-close-white" data-bs-toggle="modal" data-bs-target="#modalQuickActions"></button>
             </div>
@@ -161,7 +232,7 @@ require_once 'includes/header.php';
                 </div>
             </div>
             <div class="modal-footer border-0">
-                <button type="submit" class="btn btn-etasi-royal text-white fw-bold w-100">VALIDER LE PLEIN</button>
+                <button type="submit" class="btn bg-emerald text-white fw-bold w-100">VALIDER LE PLEIN</button>
             </div>
         </form>
     </div>
@@ -172,7 +243,7 @@ require_once 'includes/header.php';
     <div class="modal-dialog">
         <form method="POST" action="machine_actions.php" class="modal-content border-0 shadow">
             <input type="hidden" name="action" value="add_compteur">
-            <div class="modal-header bg-success text-white border-0">
+            <div class="modal-header bg-emerald text-white border-0">
                 <h6 class="modal-title fw-bold">RELEVÉ DE COMPTEUR</h6>
                 <button type="button" class="btn-close btn-close-white" data-bs-toggle="modal" data-bs-target="#modalQuickActions"></button>
             </div>
@@ -192,7 +263,7 @@ require_once 'includes/header.php';
                 </div>
             </div>
             <div class="modal-footer border-0">
-                <button type="submit" class="btn btn-success text-white fw-bold w-100">METTRE À JOUR LE COMPTEUR</button>
+                <button type="submit" class="btn bg-emerald text-white fw-bold w-100">METTRE À JOUR LE COMPTEUR</button>
             </div>
         </form>
     </div>
@@ -208,36 +279,36 @@ require_once 'includes/header.php';
                 <h3 class="fw-800 mb-0"><?= $stats_machines['en_service'] ?? 0 ?> <small class="text-muted fw-normal" style="font-size: 0.8rem;">/ <?= $stats_machines['total'] ?? 0 ?></small></h3>
             </div>
             <div class="mt-1">
-                <span class="text-danger fw-bold" style="font-size: 0.7rem;"><?= $stats_machines['indisponibles'] ?? 0 ?> indisponibles</span>
+                <span class="text-etasi-rose fw-bold" style="font-size: 0.7rem;"><?= $stats_machines['indisponibles'] ?? 0 ?> indisponibles</span>
                 <small class="text-muted ms-1" style="font-size: 0.65rem;">· disponibilité <?= $stats_machines['total'] > 0 ? round(($stats_machines['en_service']/$stats_machines['total'])*100, 1) : 100 ?>%</small>
             </div>
         </div>
     </div>
     <div class="col-md-3">
-        <div class="card border-0 shadow-sm p-3" style="border-radius: 10px;">
-            <small class="text-muted fw-bold text-uppercase" style="font-size: 0.6rem; letter-spacing: 0.5px;">OT EN COURS</small>
-            <h3 class="fw-800 mb-0 mt-1"><?= $stats_ot['total'] ?? 0 ?></h3>
+        <div class="card border-0 shadow-sm p-3" style="border-radius: 10px; border-top: 3px solid <?= ($nb_alertes_stock > 0) ? 'var(--etasi-rose)' : 'var(--etasi-emerald)' ?> !important;">
+            <small class="text-muted fw-bold text-uppercase" style="font-size: 0.6rem; letter-spacing: 0.5px;">ÉTAT LOGISTIQUE</small>
+            <h3 class="fw-800 mb-0 mt-1 <?= ($nb_alertes_stock > 0) ? 'text-etasi-rose' : 'text-etasi-emerald' ?>"><?= ($nb_alertes_stock > 0) ? 'ALERTE' : 'NOMINAL' ?></h3>
             <div class="mt-1">
-                <span class="text-danger fw-bold" style="font-size: 0.7rem;">dont <?= $stats_ot['urgent'] ?? 0 ?> en retard</span>
-                <small class="text-muted ms-1" style="font-size: 0.65rem;">· 3 à valider</small>
+                <span class="<?= ($nb_alertes_stock > 0) ? 'text-etasi-rose' : 'text-etasi-emerald' ?> fw-bold" style="font-size: 0.7rem;"><?= ($nb_alertes_stock > 0) ? 'Rupture détectée' : 'Système conforme' ?></span>
+                <small class="text-muted ms-1" style="font-size: 0.65rem;"><?= ($nb_alertes_stock > 0) ? '· action requise' : '· flux optimisés' ?></small>
             </div>
         </div>
     </div>
     <div class="col-md-3">
-        <div class="card border-0 shadow-sm p-3" style="border-radius: 10px;">
+        <div class="card border-0 shadow-sm p-3" style="border-radius: 10px; border-top: 3px solid var(--etasi-rose) !important;">
             <small class="text-muted fw-bold text-uppercase" style="font-size: 0.6rem; letter-spacing: 0.5px;">PIÈCES CRITIQUES EN RUPTURE</small>
-            <h3 class="fw-800 mb-0 mt-1"><?= $nb_alertes_stock ?></h3>
+            <h3 class="fw-800 mb-0 mt-1 text-etasi-rose"><?= $nb_alertes_stock ?></h3>
             <div class="mt-1 text-muted" style="font-size: 0.7rem;">
-                8 OT bloqués en attente pièces
+                Alerte réapprovisionnement
             </div>
         </div>
     </div>
     <div class="col-md-3">
         <div class="card border-0 shadow-sm p-3" style="border-radius: 10px; border-top: 3px solid var(--etasi-gold) !important;">
-            <small class="text-muted fw-bold text-uppercase" style="font-size: 0.6rem; letter-spacing: 0.5px;">BUDGET MAINTENANCE</small>
+            <small class="text-muted fw-bold text-uppercase" style="font-size: 0.6rem; letter-spacing: 0.5px;">BUDGET OPÉRATIONNEL</small>
             <h3 class="fw-800 mb-0 mt-1"><?= number_format($budget_consomme/1000000, 2) ?> <small class="text-muted fw-normal" style="font-size: 0.8rem;">M$</small></h3>
             <div class="mt-1">
-                <small class="text-muted" style="font-size: 0.65rem;">consommé <?= $budget_pct ?>% · engagé 78%</small>
+                <small class="text-muted" style="font-size: 0.65rem;">consommé <?= $budget_pct ?>% · engagé <?= $budget_engage_pct ?>%</small>
             </div>
         </div>
     </div>
@@ -248,38 +319,63 @@ require_once 'includes/header.php';
     <div class="col-lg-8">
         <h6 class="fw-bold text-etasi-dark border-start border-etasi-gold border-3 ps-2 mb-3" style="font-size: 0.75rem;">CARTE DU SITE <small class="text-muted fw-normal ms-2">position des engins et état de santé</small></h6>
         <div class="card border-0 shadow-sm position-relative overflow-hidden" style="height: 350px; background-color: #f8fafc; background-image: radial-gradient(#e2e8f0 1px, transparent 1px); background-size: 20px 20px;">
-            <!-- Simuler des points sur la carte -->
-            <div class="position-absolute" style="top: 20%; left: 20%;">
-                <div class="bg-white shadow-sm px-2 py-1 rounded border small fw-bold" style="font-size: 0.6rem;">EXC-01</div>
-                <div class="rounded-circle bg-success mx-auto mt-1" style="width: 10px; height: 10px; border: 2px solid white;"></div>
-            </div>
-            <div class="position-absolute" style="top: 60%; left: 30%;">
-                <div class="bg-white shadow-sm px-2 py-1 rounded border small fw-bold" style="font-size: 0.6rem;">EXC-04 · arrêt</div>
-                <div class="rounded-circle bg-danger mx-auto mt-1" style="width: 10px; height: 10px; border: 2px solid white;"></div>
-            </div>
-             <div class="position-absolute" style="top: 75%; left: 40%;">
-                <div class="bg-white shadow-sm px-2 py-1 rounded border small fw-bold" style="font-size: 0.6rem;">CHA-03</div>
-                <div class="rounded-circle bg-success mx-auto mt-1" style="width: 10px; height: 10px; border: 2px solid white;"></div>
-            </div>
-            <div class="position-absolute" style="top: 30%; left: 55%;">
-                <div class="bg-white shadow-sm px-2 py-1 rounded border small fw-bold" style="font-size: 0.6rem;">CAM-11</div>
-                <div class="rounded-circle bg-success mx-auto mt-1" style="width: 10px; height: 10px; border: 2px solid white;"></div>
-            </div>
-            <div class="position-absolute" style="top: 50%; left: 65%;">
-                <div class="bg-white shadow-sm px-2 py-1 rounded border small fw-bold" style="font-size: 0.6rem;">CAM-07</div>
-                <div class="rounded-circle bg-warning mx-auto mt-1" style="width: 10px; height: 10px; border: 2px solid white;"></div>
-            </div>
-             <div class="position-absolute" style="top: 25%; left: 80%;">
-                <div class="bg-white shadow-sm px-2 py-1 rounded border small fw-bold" style="font-size: 0.6rem;">FOR-02 · arrêt</div>
-                <div class="rounded-circle bg-danger mx-auto mt-1" style="width: 10px; height: 10px; border: 2px solid white;"></div>
-            </div>
+
+            <?php
+            // Calcul des bornes pour normaliser l'affichage
+            $lats = array_column($site_locations, 'latitude');
+            $lngs = array_column($site_locations, 'longitude');
+
+            if (!empty($lats)) {
+                $minLat = min($lats) - 0.005;
+                $maxLat = max($lats) + 0.005;
+                $minLng = min($lngs) - 0.005;
+                $maxLng = max($lngs) + 0.005;
+
+                $latRange = $maxLat - $minLat;
+                $lngRange = $maxLng - $minLng;
+
+                // Affichage des localisations (SITES)
+                foreach($site_locations as $loc):
+                    $top = 100 - (($loc['latitude'] - $minLat) / $latRange * 100);
+                    $left = ($loc['longitude'] - $minLng) / $lngRange * 100;
+            ?>
+                <div class="position-absolute text-center" style="top: <?= $top ?>%; left: <?= $left ?>%; transform: translate(-50%, -50%);">
+                    <i class="bi bi-geo-alt-fill text-secondary opacity-25" style="font-size: 2rem;"></i>
+                    <div class="text-muted fw-bold" style="font-size: 0.5rem; white-space: nowrap;"><?= htmlspecialchars($loc['nom_location']) ?></div>
+                </div>
+            <?php
+                endforeach;
+
+                // Affichage des machines
+                foreach($machines_geo as $index => $m):
+                    // On ajoute un petit décalage aléatoire si plusieurs machines sont au même endroit
+                    $offsetLat = (rand(-10, 10) / 10000);
+                    $offsetLng = (rand(-10, 10) / 10000);
+
+                    $top = 100 - (($m['latitude'] + $offsetLat - $minLat) / $latRange * 100);
+                    $left = ($m['longitude'] + $offsetLng - $minLng) / $lngRange * 100;
+
+                    $status_color = 'bg-etasi-emerald';
+                    if($m['etat'] === 'EN PANNE') $status_color = 'bg-etasi-rose';
+                    if($m['etat'] === 'MAINTENANCE') $status_color = 'bg-warning';
+            ?>
+                <div class="position-absolute" style="top: <?= $top ?>%; left: <?= $left ?>%; transform: translate(-50%, -50%); z-index: 10;">
+                    <div class="bg-white shadow-sm px-2 py-1 rounded border small fw-bold" style="font-size: 0.55rem;"><?= htmlspecialchars($m['code_engin']) ?></div>
+                    <div class="rounded-circle <?= $status_color ?> mx-auto mt-1" style="width: 10px; height: 10px; border: 2px solid white;"></div>
+                </div>
+            <?php
+                endforeach;
+            } else {
+                echo '<div class="d-flex align-items-center justify-content-center h-100 text-muted">Coordonnées GPS non configurées pour ce site</div>';
+            }
+            ?>
 
             <!-- Légende -->
             <div class="position-absolute bottom-0 start-0 p-3">
                 <div class="d-flex gap-3 bg-white p-2 rounded shadow-sm border" style="font-size: 0.65rem;">
-                    <div class="d-flex align-items-center gap-1"><span class="rounded-circle bg-success" style="width: 8px; height: 8px;"></span> En service</div>
-                    <div class="d-flex align-items-center gap-1"><span class="rounded-circle bg-warning" style="width: 8px; height: 8px;"></span> Dégradé</div>
-                    <div class="d-flex align-items-center gap-1"><span class="rounded-circle bg-danger" style="width: 8px; height: 8px;"></span> Arrêté</div>
+                    <div class="d-flex align-items-center gap-1"><span class="rounded-circle bg-etasi-emerald" style="width: 8px; height: 8px;"></span> En service</div>
+                    <div class="d-flex align-items-center gap-1"><span class="rounded-circle bg-warning" style="width: 8px; height: 8px;"></span> Dégradé / MT</div>
+                    <div class="d-flex align-items-center gap-1"><span class="rounded-circle bg-etasi-rose" style="width: 8px; height: 8px;"></span> Arrêté</div>
                 </div>
             </div>
         </div>
@@ -293,9 +389,9 @@ require_once 'includes/header.php';
                 <thead class="bg-light">
                     <tr>
                         <th class="ps-3 border-0 py-2 text-muted">MACHINE</th>
-                        <th class="border-0 py-2 text-muted">CAUSE</th>
+                        <th class="border-0 py-2 text-muted">STATUT</th>
                         <th class="border-0 py-2 text-muted">DEPUIS</th>
-                        <th class="pe-3 border-0 py-2 text-muted">IMPACT</th>
+                        <th class="pe-3 border-0 py-2 text-muted text-end">OT</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -303,18 +399,20 @@ require_once 'includes/header.php';
                         <tr><td colspan="4" class="text-center py-4 text-muted">Aucun arrêt en cours</td></tr>
                     <?php else: ?>
                         <?php foreach($arrets_en_cours as $a):
-                            $date = new DateTime($a['date_creation']);
+                            $date = $a['date_ot'] ? new DateTime($a['date_ot']) : new DateTime($a['date_creation']);
                             $now = new DateTime();
                             $diff = $now->diff($date);
                             $depuis = $diff->h . ' h';
                             if ($diff->d > 0) $depuis = $diff->d . ' j ' . $depuis;
+
+                            $status_label = ($a['etat'] === 'EN PANNE') ? 'PANNE' : 'MAINTENANCE';
                         ?>
                         <tr>
                             <td class="ps-3 py-2 fw-bold text-etasi-dark"><?= $a['code_engin'] ?></td>
-                            <td class="py-2 text-muted"><?= $a['cause'] ?: 'Panne mécanique' ?></td>
+                            <td class="py-2 text-etasi-rose fw-bold"><?= $status_label ?></td>
                             <td class="py-2 fw-semibold"><?= $depuis ?></td>
                             <td class="pe-3 py-2 text-end">
-                                <span class="badge bg-danger-subtle text-danger px-2" style="font-size: 0.6rem;">Chaîne bloquée</span>
+                                <span class="badge bg-danger-subtle text-etasi-rose px-2" style="font-size: 0.6rem; cursor: pointer;" onclick="window.location='maintenance_ot.php'"><?= $a['cause'] ? 'VOIR' : 'CRÉER' ?></span>
                             </td>
                         </tr>
                         <?php endforeach; ?>
@@ -323,67 +421,58 @@ require_once 'includes/header.php';
             </table>
         </div>
 
-        <!-- ALERTES -->
-        <h6 class="fw-bold text-etasi-dark border-start border-etasi-gold border-3 ps-2 mt-4 mb-3" style="font-size: 0.75rem;">ALERTES</h6>
+        <!-- ALERTES LOGISTIQUES -->
+        <h6 class="fw-bold text-etasi-dark border-start border-etasi-gold border-3 ps-2 mt-4 mb-3" style="font-size: 0.75rem;">ALERTES LOGISTIQUES</h6>
         <div class="d-flex flex-column gap-2">
-            <div class="alert alert-danger border-0 shadow-sm py-2 px-3 mb-0" style="border-radius: 8px; background-color: #fef2f2; border-left: 4px solid #ef4444 !important;">
-                <small class="text-danger fw-bold" style="font-size: 0.65rem;">● Rupture critique — Flexible DN25 :</small>
-                <small class="text-muted d-block" style="font-size: 0.65rem;">stock 0, 3 OT bloqués. DA d'urgence générée (DA-2041), en attente de validation.</small>
-            </div>
-            <div class="alert alert-warning border-0 shadow-sm py-2 px-3 mb-0" style="border-radius: 8px; background-color: #fffbeb; border-left: 4px solid #f59e0b !important;">
-                <small class="text-warning fw-bold" style="font-size: 0.65rem;">● OT-10245 en retard :</small>
-                <small class="text-muted d-block" style="font-size: 0.65rem;">dépassement de 4 h sur l'objectif de remise en service.</small>
-            </div>
-             <div class="alert alert-info border-0 shadow-sm py-2 px-3 mb-0" style="border-radius: 8px; background-color: #eff6ff; border-left: 4px solid #3b82f6 !important;">
-                <small class="text-primary fw-bold" style="font-size: 0.65rem;">● Cause non déterminée :</small>
-                <small class="text-muted d-block" style="font-size: 0.65rem;">CAM-07, délai de résolution restant 3 jours.</small>
-            </div>
-             <div class="alert alert-success border-0 shadow-sm py-2 px-3 mb-0" style="border-radius: 8px; background-color: #f0fdf4; border-left: 4px solid #22c55e !important;">
-                <small class="text-success fw-bold" style="font-size: 0.65rem;">● PM1000 FOR-01 :</small>
-                <small class="text-muted d-block" style="font-size: 0.65rem;">échéance dans 12 jours, pièces en stock.</small>
-            </div>
+            <?php if(empty($alertes_logistiques)): ?>
+                <div class="alert alert-light border-0 shadow-sm py-2 px-3 mb-0" style="border-radius: 8px;">
+                    <small class="text-muted">Aucune rupture de stock détectée.</small>
+                </div>
+            <?php else: ?>
+                <?php foreach($alertes_logistiques as $al): ?>
+                <div class="alert border-0 shadow-sm py-2 px-3 mb-0" style="border-radius: 8px; background-color: #fef2f2; border-left: 4px solid var(--etasi-rose) !important;">
+                    <small class="fw-bold" style="font-size: 0.65rem; color: var(--etasi-rose);">● Rupture : <?= htmlspecialchars($al['designation']) ?></small>
+                    <small class="text-muted d-block" style="font-size: 0.65rem;">Stock : <?= $al['stock_actuel'] ?> (Seuil : <?= $al['seuil_alerte'] ?>). Demande d'achat recommandée.</small>
+                </div>
+                <?php endforeach; ?>
+            <?php endif; ?>
         </div>
     </div>
 
-    <!-- À TRAITER AUJOURD'HUI -->
+    <!-- ALERTES OPÉRATIONNELLES -->
     <div class="col-lg-12">
-        <h6 class="fw-bold text-etasi-dark border-start border-etasi-gold border-3 ps-2 mb-3" style="font-size: 0.75rem;">À TRAITER AUJOURD'HUI <small class="text-muted fw-normal ms-2">OT priorité haute et très haute</small></h6>
+        <h6 class="fw-bold text-etasi-dark border-start border-etasi-gold border-3 ps-2 mb-3" style="font-size: 0.75rem;">ALERTES OPÉRATIONNELLES</h6>
         <div class="card border-0 shadow-sm overflow-hidden mb-4">
-            <table class="table table-hover mb-0 align-middle" style="font-size: 0.72rem;">
-                <thead class="bg-light">
-                    <tr>
-                        <th class="ps-3 border-0 py-2 text-muted">N° OT</th>
-                        <th class="border-0 py-2 text-muted">MACHINE</th>
-                        <th class="border-0 py-2 text-muted">OBJET</th>
-                        <th class="border-0 py-2 text-muted">PRIORITÉ</th>
-                        <th class="border-0 py-2 text-muted">STATUT</th>
-                        <th class="border-0 py-2 text-muted">ÉCHÉANCE</th>
-                        <th class="pe-3 border-0 py-2 text-muted">AFFECTÉ À</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach($ot_today as $ot): ?>
-                    <tr>
-                        <td class="ps-3 py-2 fw-bold text-etasi-royal">OT-<?= $ot['id'] ?></td>
-                        <td class="py-2 fw-bold text-etasi-dark"><?= $ot['code_engin'] ?></td>
-                        <td class="py-2 text-muted"><?= htmlspecialchars($ot['description']) ?></td>
-                        <td class="py-2">
-                            <span class="badge bg-danger-subtle text-danger px-2" style="font-size: 0.6rem;"><?= $ot['priorite'] ?></span>
-                        </td>
-                        <td class="py-2">
-                            <span class="badge bg-light text-dark px-2 border" style="font-size: 0.6rem;"><?= $ot['statut'] ?></span>
-                        </td>
-                        <td class="py-2 text-muted fw-semibold"><?= date('d/m H:i', strtotime($ot['date_creation'] . ' + 24 hours')) ?></td>
-                        <td class="pe-3 py-2 text-muted small">M. Traoré</td>
-                    </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-            <div class="card-footer bg-white border-top-0 py-2 ps-3">
-                <div class="d-flex justify-content-between align-items-center">
-                    <small class="text-muted fw-semibold"><?= count($ot_today) ?> sur <?= $stats_ot['total'] ?> · tri : priorité puis échéance</small>
-                </div>
+            <?php if(empty($alertes_op)): ?>
+            <div class="card-body py-4 text-center text-muted" style="font-size: 0.75rem;">
+                <i class="bi bi-info-circle me-2"></i> Aucune alerte critique nécessitant une action immédiate.
             </div>
+            <?php else: ?>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0" style="font-size: 0.75rem;">
+                    <thead class="bg-etasi-dark text-white">
+                        <tr>
+                            <th class="ps-3 py-2">MACHINE</th>
+                            <th>PROBLÈME DÉTECTÉ</th>
+                            <th>PRIORITÉ</th>
+                            <th class="text-end pe-3">ACTION</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach($alertes_op as $op): ?>
+                        <tr>
+                            <td class="ps-3 fw-bold"><?= $op['code_engin'] ?></td>
+                            <td><?= htmlspecialchars($op['objet']) ?></td>
+                            <td><span class="badge bg-danger">URGENT</span></td>
+                            <td class="text-end pe-3">
+                                <a href="maintenance_ot.php" class="btn btn-xs btn-outline-danger py-0" style="font-size: 0.6rem;">TRAITER</a>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -394,51 +483,26 @@ require_once 'includes/header.php';
         <h6 class="fw-bold text-etasi-dark border-start border-etasi-gold border-3 ps-2 mb-3" style="font-size: 0.75rem;">DISPONIBILITÉ PAR FAMILLE</h6>
         <div class="card border-0 shadow-sm p-3">
             <div class="d-flex flex-column gap-3 mt-2">
+                <?php
+                if(empty($dispo_famille)):
+                    echo '<small class="text-muted">Aucune donnée machine.</small>';
+                else:
+                    foreach($dispo_famille as $df):
+                        $pct = ($df['total'] > 0) ? round(($df['dispo'] / $df['total']) * 100) : 0;
+                        $color = 'bg-etasi-emerald';
+                        if($pct < 90) $color = 'bg-warning';
+                        if($pct < 75) $color = 'bg-etasi-rose';
+                ?>
                 <div>
                     <div class="d-flex justify-content-between align-items-center mb-1">
-                        <small class="text-muted fw-bold" style="font-size: 0.65rem;">Excavatrices</small>
-                        <small class="fw-bold" style="font-size: 0.65rem;">72 %</small>
+                        <small class="text-muted fw-bold" style="font-size: 0.65rem;"><?= htmlspecialchars($df['type_engin']) ?></small>
+                        <small class="fw-bold" style="font-size: 0.65rem;"><?= $pct ?> %</small>
                     </div>
                     <div class="progress" style="height: 4px;">
-                        <div class="progress-bar bg-danger" style="width: 72%"></div>
+                        <div class="progress-bar <?= $color ?>" style="width: <?= $pct ?>%"></div>
                     </div>
                 </div>
-                <div>
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <small class="text-muted fw-bold" style="font-size: 0.65rem;">Foreuses</small>
-                        <small class="fw-bold" style="font-size: 0.65rem;">81 %</small>
-                    </div>
-                    <div class="progress" style="height: 4px;">
-                        <div class="progress-bar bg-warning" style="width: 81%"></div>
-                    </div>
-                </div>
-                 <div>
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <small class="text-muted fw-bold" style="font-size: 0.65rem;">Camions</small>
-                        <small class="fw-bold" style="font-size: 0.65rem;">93 %</small>
-                    </div>
-                    <div class="progress" style="height: 4px;">
-                        <div class="progress-bar bg-success" style="width: 93%"></div>
-                    </div>
-                </div>
-                 <div>
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <small class="text-muted fw-bold" style="font-size: 0.65rem;">Chargeuses</small>
-                        <small class="fw-bold" style="font-size: 0.65rem;">96 %</small>
-                    </div>
-                    <div class="progress" style="height: 4px;">
-                        <div class="progress-bar bg-success" style="width: 96%"></div>
-                    </div>
-                </div>
-                 <div>
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <small class="text-muted fw-bold" style="font-size: 0.65rem;">Support</small>
-                        <small class="fw-bold" style="font-size: 0.65rem;">88 %</small>
-                    </div>
-                    <div class="progress" style="height: 4px;">
-                        <div class="progress-bar bg-warning" style="width: 88%"></div>
-                    </div>
-                </div>
+                <?php endforeach; endif; ?>
             </div>
         </div>
     </div>
@@ -455,15 +519,25 @@ require_once 'includes/header.php';
                  <div style="width: 120px; position: relative;">
                     <canvas id="chartRepartitionArret" style="max-height: 120px;"></canvas>
                     <div class="position-absolute top-50 start-50 translate-middle text-center">
-                        <div class="fw-800" style="font-size: 0.8rem; line-height: 1;">184 h</div>
-                        <small class="text-muted" style="font-size: 0.5rem;">CUMUL</small>
+                        <?php
+                            $total_arrets = 0;
+                            foreach($repartition_ot as $rot) $total_arrets += $rot['nb'];
+                        ?>
+                        <div class="fw-800" style="font-size: 0.8rem; line-height: 1;"><?= $total_arrets ?></div>
+                        <small class="text-muted" style="font-size: 0.5rem;">ORDRES</small>
                     </div>
                  </div>
                  <div class="ms-4" style="font-size: 0.6rem;">
-                     <div class="d-flex align-items-center gap-2 mb-1"><span class="rounded-circle bg-warning" style="width: 8px; height: 8px;"></span> Attente pièces 38 %</div>
-                     <div class="d-flex align-items-center gap-2 mb-1"><span class="rounded-circle bg-primary" style="width: 8px; height: 8px;"></span> Réparation 24 %</div>
-                     <div class="d-flex align-items-center gap-2 mb-1"><span class="rounded-circle bg-success" style="width: 8px; height: 8px;"></span> Attente technicien 22 %</div>
-                     <div class="d-flex align-items-center gap-2"><span class="rounded-circle bg-info" style="width: 8px; height: 8px;"></span> Diagnostic / essais 16 %</div>
+                     <?php
+                     $chart_colors = ['var(--etasi-rose)', '#183A9A', 'var(--etasi-emerald)', '#f59e0b', '#0ea5e9'];
+                     foreach($repartition_ot as $idx => $rot):
+                        $c = $chart_colors[$idx % count($chart_colors)];
+                     ?>
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="rounded-circle" style="width: 8px; height: 8px; background-color: <?= $c ?>;"></span>
+                            <?= str_replace('_', ' ', $rot['statut']) ?>: <?= $rot['nb'] ?>
+                        </div>
+                     <?php endforeach; ?>
                  </div>
              </div>
         </div>
@@ -473,7 +547,12 @@ require_once 'includes/header.php';
 <style>
     .fw-800 { font-weight: 800; }
     .text-etasi-dark { color: #101114; }
-    .text-etasi-royal { color: #183A9A; }
+    .text-emerald { color: var(--etasi-emerald) !important; }
+    .bg-emerald { background-color: var(--etasi-emerald) !important; }
+    .text-etasi-rose { color: var(--etasi-rose) !important; }
+    .text-etasi-emerald { color: var(--etasi-emerald) !important; }
+    .bg-etasi-rose { background-color: var(--etasi-rose) !important; }
+    .bg-etasi-emerald { background-color: var(--etasi-emerald) !important; }
     .bg-danger-subtle { background-color: #fee2e2; }
     .bg-warning-subtle { background-color: #fef3c7; }
     .border-etasi-gold { border-color: var(--etasi-gold) !important; }
@@ -481,16 +560,20 @@ require_once 'includes/header.php';
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    const colors = getComputedStyle(document.documentElement);
+    const rose = colors.getPropertyValue('--etasi-rose').trim();
+    const emerald = colors.getPropertyValue('--etasi-emerald').trim();
+
     // Chart Arrets
     const ctxArrets = document.getElementById('chartArrets').getContext('2d');
     new Chart(ctxArrets, {
         type: 'bar',
         data: {
-            labels: ['L', 'M', 'M', 'J', 'V', 'S', 'D'],
+            labels: <?= json_encode($labels_7j) ?>,
             datasets: [{
-                data: [12, 18, 25, 15, 10, 20, 8],
+                data: <?= json_encode($data_7j) ?>,
                 backgroundColor: function(context) {
-                    return context.dataIndex === 2 ? '#F5B900' : '#183A9A';
+                    return context.dataset.data[context.dataIndex] > 20 ? rose : '#183A9A';
                 },
                 borderRadius: 4
             }]
@@ -511,15 +594,19 @@ document.addEventListener('DOMContentLoaded', function() {
     new Chart(ctxRep, {
         type: 'doughnut',
         data: {
+            labels: <?= json_encode($labels_rep) ?>,
             datasets: [{
-                data: [38, 24, 22, 16],
-                backgroundColor: ['#F5B900', '#183A9A', '#22c55e', '#0ea5e9'],
+                data: <?= json_encode($data_rep) ?>,
+                backgroundColor: [rose, '#183A9A', emerald, '#f59e0b', '#0ea5e9'],
                 borderWidth: 0
             }]
         },
         options: {
             cutout: '75%',
-            plugins: { tooltip: { enabled: false } }
+            plugins: {
+                legend: { display: false },
+                tooltip: { enabled: true }
+            }
         }
     });
 });

@@ -37,24 +37,8 @@ try {
         designation VARCHAR(255) NOT NULL,
         type_engin ENUM('HAULAGE', 'DRILLING', 'SUPPORT', 'AUTRE') DEFAULT 'HAULAGE',
         heures_service INT DEFAULT 0,
-        prochaine_maintenance INT DEFAULT 250,
         etat ENUM('OPÉRATIONNEL', 'MAINTENANCE', 'EN PANNE') DEFAULT 'OPÉRATIONNEL',
         consommation_moyenne DECIMAL(10, 2) DEFAULT 0.00,
-        FOREIGN KEY (admin_id) REFERENCES utilisateurs(id) ON DELETE CASCADE
-    ) ENGINE=InnoDB");
-
-    $pdo->exec("CREATE TABLE IF NOT EXISTS work_orders (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        machine_id INT NOT NULL,
-        admin_id INT NOT NULL,
-        type_maintenance ENUM('PRÉVENTIF', 'CORRECTIF', 'MINEUR') DEFAULT 'CORRECTIF',
-        description TEXT NOT NULL,
-        statut ENUM('OUVERT', 'EN_COURS', 'ATTENTE_PIECES', 'TECO', 'CLÔTURÉ') DEFAULT 'OUVERT',
-        priorite ENUM('BASSE', 'MOYENNE', 'HAUTE', 'CRITIQUE') DEFAULT 'MOYENNE',
-        date_creation TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        date_cloture DATETIME NULL,
-        heures_machine_au_moment INT DEFAULT 0,
-        FOREIGN KEY (machine_id) REFERENCES machines(id) ON DELETE CASCADE,
         FOREIGN KEY (admin_id) REFERENCES utilisateurs(id) ON DELETE CASCADE
     ) ENGINE=InnoDB");
 
@@ -165,6 +149,16 @@ try {
         "ALTER TABLE machines ADD COLUMN unite_mesure VARCHAR(20) AFTER capacite_charge",
         "ALTER TABLE machines ADD COLUMN compteur_aterisage INT DEFAULT 0 AFTER unite_mesure",
         "ALTER TABLE machines ADD COLUMN etat_achat ENUM('NOUVEAU', 'OCCASION') DEFAULT 'NOUVEAU' AFTER compteur_aterisage",
+        "ALTER TABLE purchase_orders ADD COLUMN machine_id INT NULL AFTER location_id",
+        "ALTER TABLE purchase_orders ADD COLUMN nature_depense ENUM('PIÈCES', 'MAIN_DOEUVRE', 'PRESTATAIRES', 'CONSOMMABLES') DEFAULT 'PIÈCES' AFTER montant_total_ht",
+        "ALTER TABLE purchase_orders ADD COLUMN commentaire_approbation TEXT AFTER statut",
+        "ALTER TABLE purchase_orders ADD COLUMN ids_articles_lies TEXT AFTER objet",
+        "ALTER TABLE machines ADD COLUMN criticite ENUM('A', 'B', 'C') DEFAULT 'B' AFTER type_engin",
+        "ALTER TABLE machines ADD COLUMN mtbf_objectif INT DEFAULT 200 AFTER criticite",
+        "ALTER TABLE machines ADD COLUMN mttr_objectif INT DEFAULT 10 AFTER mtbf_objectif",
+        "ALTER TABLE work_orders ADD COLUMN date_debut_reel DATETIME AFTER date_echeance",
+        "ALTER TABLE work_orders ADD COLUMN date_fin_reel DATETIME AFTER date_debut_reel",
+        "ALTER TABLE work_orders ADD COLUMN date_cloture DATETIME AFTER date_fin_reel",
         "CREATE TABLE IF NOT EXISTS consommation_carburant (
             id INT AUTO_INCREMENT PRIMARY KEY,
             machine_id INT NOT NULL,
@@ -187,52 +181,111 @@ try {
             FOREIGN KEY (machine_id) REFERENCES machines(id) ON DELETE CASCADE,
             FOREIGN KEY (user_id) REFERENCES utilisateurs(id) ON DELETE CASCADE
         ) ENGINE=InnoDB",
-        "CREATE TABLE IF NOT EXISTS maintenance_plans (
+        "CREATE TABLE IF NOT EXISTS work_orders (
             id INT AUTO_INCREMENT PRIMARY KEY,
             admin_id INT NOT NULL,
+            location_id INT NULL,
             machine_id INT NOT NULL,
-            nom_plan VARCHAR(100) NOT NULL,
-            recurrence INT NOT NULL,
-            unite_recurrence ENUM('HEURES', 'JOURS', 'MOIS') DEFAULT 'HEURES',
-            type_declencheur ENUM('COMPTEUR', 'CALENDRIER') DEFAULT 'COMPTEUR',
-            derniere_execution_index INT DEFAULT 0,
-            derniere_execution_date DATE NULL,
-            statut ENUM('ACTIF', 'PLANIFIÉ', 'ÉCHU', 'INACTIF') DEFAULT 'ACTIF',
-            composants_checklist TEXT NULL,
+            numero_ot VARCHAR(50) UNIQUE,
+            type_ordre ENUM('PRÉVENTIF', 'CORRECTIF', 'AMÉLIORATIF') DEFAULT 'CORRECTIF',
+            priorite ENUM('BASSE', 'MOYENNE', 'HAUTE', 'TRÈS HAUTE') DEFAULT 'MOYENNE',
+            objet VARCHAR(255),
+            statut ENUM('OUVERT', 'APPROUVÉ', 'LANCÉ', 'EN_COURS', 'ATTENTE_PIÈCES', 'TERMINÉ', 'CLÔTURÉ', 'ANNULÉ') DEFAULT 'OUVERT',
+            date_planifiee DATETIME,
+            date_echeance DATETIME,
+            cout_estime DECIMAL(15, 2) DEFAULT 0.00,
+            cout_reel DECIMAL(15, 2) DEFAULT 0.00,
+            responsable_maintenance VARCHAR(150),
+            date_creation TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (admin_id) REFERENCES utilisateurs(id) ON DELETE CASCADE,
+            FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL,
             FOREIGN KEY (machine_id) REFERENCES machines(id) ON DELETE CASCADE
         ) ENGINE=InnoDB",
-        "ALTER TABLE work_orders ADD COLUMN plan_id INT NULL AFTER machine_id",
-        "ALTER TABLE work_orders ADD CONSTRAINT fk_wo_plan FOREIGN KEY (plan_id) REFERENCES maintenance_plans(id) ON DELETE SET NULL",
         "CREATE TABLE IF NOT EXISTS work_order_operations (
             id INT AUTO_INCREMENT PRIMARY KEY,
-            work_order_id INT NOT NULL,
+            ot_id INT NOT NULL,
             numero_op VARCHAR(10),
-            description VARCHAR(255),
+            designation VARCHAR(255),
             heures_prevues DECIMAL(10, 2) DEFAULT 0.00,
             heures_reelles DECIMAL(10, 2) DEFAULT 0.00,
-            statut ENUM('PLANIFIÉ', 'EN_COURS', 'TERMINÉE', 'BLOQUÉE') DEFAULT 'PLANIFIÉ',
-            FOREIGN KEY (work_order_id) REFERENCES work_orders(id) ON DELETE CASCADE
+            technicien VARCHAR(100),
+            statut ENUM('NON_COMMENCÉ', 'EN_COURS', 'TERMINÉ', 'BLOQUÉ') DEFAULT 'NON_COMMENCÉ',
+            FOREIGN KEY (ot_id) REFERENCES work_orders(id) ON DELETE CASCADE
         ) ENGINE=InnoDB",
         "CREATE TABLE IF NOT EXISTS work_order_parts (
             id INT AUTO_INCREMENT PRIMARY KEY,
-            work_order_id INT NOT NULL,
+            ot_id INT NOT NULL,
             article_id INT NOT NULL,
-            quantite DECIMAL(10, 2) NOT NULL,
+            quantite_reservee DECIMAL(10, 2) DEFAULT 0.00,
             quantite_sortie DECIMAL(10, 2) DEFAULT 0.00,
-            prix_unitaire DECIMAL(15, 2) DEFAULT 0.00,
-            statut ENUM('RÉSERVÉ', 'CONSOMMÉE', 'RETOURNÉ', 'PERDU') DEFAULT 'RÉSERVÉ',
-            FOREIGN KEY (work_order_id) REFERENCES work_orders(id) ON DELETE CASCADE,
+            statut ENUM('RÉSERVÉ', 'SORTIE', 'RUPTURE') DEFAULT 'RÉSERVÉ',
+            FOREIGN KEY (ot_id) REFERENCES work_orders(id) ON DELETE CASCADE,
             FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE
         ) ENGINE=InnoDB",
-        "CREATE TABLE IF NOT EXISTS work_order_status_history (
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS numero_ot VARCHAR(50) AFTER id",
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS objet VARCHAR(255) AFTER numero_ot",
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS type_ordre VARCHAR(50) DEFAULT 'CORRECTIF' AFTER type_maintenance",
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS date_planifiee DATETIME AFTER statut",
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS date_echeance DATETIME AFTER date_planifiee",
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS cout_estime DECIMAL(15, 2) DEFAULT 0.00 AFTER date_echeance",
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS cout_reel DECIMAL(15, 2) DEFAULT 0.00 AFTER cout_estime",
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS responsable_maintenance VARCHAR(150) AFTER cout_reel",
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS categorie_analytique VARCHAR(100) AFTER responsable_maintenance",
+        "ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS ownership VARCHAR(50) DEFAULT 'Planner' AFTER categorie_analytique",
+        "CREATE TABLE IF NOT EXISTS maintenance_plans (
             id INT AUTO_INCREMENT PRIMARY KEY,
-            work_order_id INT NOT NULL,
-            statut VARCHAR(50),
+            machine_id INT NOT NULL,
+            type_service VARCHAR(100), -- Ex: PM 250, PM 500
+            intervalle_heures INT,
+            dernier_compteur INT DEFAULT 0,
+            prochain_compteur INT,
+            statut ENUM('ACTIF', 'INACTIF') DEFAULT 'ACTIF',
+            FOREIGN KEY (machine_id) REFERENCES machines(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB",
+        "CREATE TABLE IF NOT EXISTS approval_workflows (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            admin_id INT NOT NULL,
+            code_circuit VARCHAR(50) UNIQUE,
+            objet_concerne VARCHAR(100),
+            montant_min DECIMAL(15, 2) DEFAULT 0.00,
+            montant_max DECIMAL(15, 2) DEFAULT 0.00,
+            sla_heures INT DEFAULT 24,
+            statut ENUM('ACTIF', 'BROUILLON', 'INACTIF') DEFAULT 'ACTIF',
+            FOREIGN KEY (admin_id) REFERENCES utilisateurs(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB",
+        "CREATE TABLE IF NOT EXISTS approval_steps (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            workflow_id INT NOT NULL,
+            rang INT NOT NULL,
+            libelle_etape VARCHAR(150),
+            role_validateur VARCHAR(100),
+            montant_seuil_min DECIMAL(15, 2) DEFAULT 0.00,
+            montant_seuil_max DECIMAL(15, 2) DEFAULT 0.00,
+            sla_heures INT DEFAULT 24,
+            relance_heures INT DEFAULT 12,
+            escalade_role VARCHAR(100),
+            FOREIGN KEY (workflow_id) REFERENCES approval_workflows(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB",
+        "CREATE TABLE IF NOT EXISTS approval_instances (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            workflow_id INT NOT NULL,
+            document_type ENUM('DA', 'BC', 'FACTURE', 'BUDGET') NOT NULL,
+            document_id INT NOT NULL,
+            statut_actuel ENUM('EN_ATTENTE', 'APPROUVÉ', 'REJETÉ', 'DÉLÉGUÉ') DEFAULT 'EN_ATTENTE',
+            etape_actuelle INT DEFAULT 1,
+            date_creation TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (workflow_id) REFERENCES approval_workflows(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB",
+        "CREATE TABLE IF NOT EXISTS approval_history (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            instance_id INT NOT NULL,
+            etape_rang INT NOT NULL,
+            validateur_id INT NOT NULL,
+            decision ENUM('APPROUVÉ', 'REJETÉ', 'DÉLÉGUÉ') NOT NULL,
             commentaire TEXT,
-            date_changement TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            user_id INT,
-            FOREIGN KEY (work_order_id) REFERENCES work_orders(id) ON DELETE CASCADE
+            date_action TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (instance_id) REFERENCES approval_instances(id) ON DELETE CASCADE,
+            FOREIGN KEY (validateur_id) REFERENCES utilisateurs(id) ON DELETE CASCADE
         ) ENGINE=InnoDB"
     ];
 
@@ -244,6 +297,6 @@ try {
      $pdo->exec("UPDATE utilisateurs SET username='mandiana', nom_complet='MANDIANA' WHERE id=4");
 
 } catch (\PDOException $e) {
-     // On ignore les erreurs mineures de migration mais on logue si besoin
+     // On ignore les erreurs mineures de migration
 }
 ?>

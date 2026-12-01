@@ -41,6 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             --etasi-dark: #0f172a;
             --etasi-gold: #f59e0b;
             --etasi-royal: #183A9A;
+            --etasi-emerald: #10b981;
             --bg-light: #f8fafc;
         }
 
@@ -77,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             right: -100px;
             width: 500px;
             height: 500px;
-            background: radial-gradient(circle, rgba(245, 158, 11, 0.05) 0%, transparent 70%);
+            background: radial-gradient(circle, rgba(16, 185, 129, 0.05) 0%, transparent 70%);
             border-radius: 50%;
         }
 
@@ -91,7 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .logo-icon {
             width: 32px;
             height: 32px;
-            background-color: var(--etasi-gold);
+            background-color: var(--etasi-emerald);
             border-radius: 6px;
             display: flex;
             align-items: center;
@@ -115,7 +116,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .brand-content .tagline {
-            color: var(--etasi-gold);
+            color: var(--etasi-emerald);
             font-weight: 700;
             font-size: 0.7rem;
             text-transform: uppercase;
@@ -154,7 +155,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .feature-list li i {
-            color: var(--etasi-gold);
+            color: var(--etasi-emerald);
             font-size: 1.2rem;
         }
 
@@ -212,14 +213,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .form-control:focus {
-            border-color: var(--etasi-gold);
-            box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.1);
+            border-color: var(--etasi-emerald);
+            box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.1);
             outline: none;
         }
 
         .btn-submit {
-            background-color: var(--etasi-gold);
-            color: var(--etasi-dark);
+            background-color: var(--etasi-emerald);
+            color: white;
             border: none;
             padding: 14px;
             border-radius: 10px;
@@ -230,14 +231,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .btn-submit:hover {
-            background-color: #d97706;
+            background-color: #059669;
             transform: translateY(-1px);
         }
 
         .forgot-link {
             float: right;
             font-size: 0.75rem;
-            color: var(--etasi-gold);
+            color: var(--etasi-emerald);
             text-decoration: none;
             font-weight: 600;
         }
@@ -248,8 +249,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .form-check-input:checked {
-            background-color: var(--etasi-gold);
-            border-color: var(--etasi-gold);
+            background-color: var(--etasi-emerald);
+            border-color: var(--etasi-emerald);
         }
 
         .help-text {
@@ -260,7 +261,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .help-text a {
-            color: var(--etasi-gold);
+            color: var(--etasi-emerald);
             text-decoration: none;
             font-weight: 600;
         }
@@ -299,11 +300,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <div class="brand-content">
             <span class="tagline">EXCELLENCE OPÉRATIONNELLE & PILOTAGE STRATÉGIQUE</span>
             <h1>Système Intégré de Gestion et de Pilotage des Activités Minières.</h1>
-            <p>Solution unifiée de gestion du cycle de vie des actifs, optimisation de la maintenance et pilotage budgétaire.</p>
+            <p>Solution unifiée de gestion du cycle de vie des actifs, disponibilité opérationnelle et efficience logistique.</p>
 
             <ul class="feature-list">
                 <li><i class="bi bi-check-circle-fill"></i> Monitoring temps réel des actifs et gestion locative</li>
-                <li><i class="bi bi-check-circle-fill"></i> GMAO Prédictive, stocks et flux d'approvisionnement</li>
+                <li><i class="bi bi-check-circle-fill"></i> Disponibilité, stocks et flux d'approvisionnement</li>
                 <li><i class="bi bi-check-circle-fill"></i> Sécurisation granulaire et cloisonnement par site</li>
             </ul>
         </div>

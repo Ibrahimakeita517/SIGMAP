@@ -26,18 +26,19 @@ $user_id = $_SESSION['user_id'];
 $is_superadmin = (isset($_SESSION['role']) && $_SESSION['role'] === 'SUPERADMIN');
 
 $search = $_GET['q'] ?? '';
+$role_filter = $_GET['role'] ?? '';
+$loc_filter = $_GET['location_id'] ?? '';
+$status_filter = $_GET['statut'] ?? '';
+
 $params = [];
 $conditions = [];
 
 // Isolation des données par site si non superadmin
-if ($is_superadmin) {
-    $isolation = "1=1";
-} else {
-    // Les utilisateurs n'ont pas d'admin_id, on filtre par leur propre ID ou leur site (location_id)
+if (!$is_superadmin) {
     $loc_id = intval($_SESSION['location_id'] ?? 0);
     if ($loc_id > 0) {
-        $conditions[] = "(u.location_id = :loc_id OR u.id = :aid_self)";
-        $params['loc_id'] = $loc_id;
+        $conditions[] = "(u.location_id = :loc_id_iso OR u.id = :aid_self)";
+        $params['loc_id_iso'] = $loc_id;
     } else {
         $conditions[] = "u.id = :aid_self";
     }
@@ -49,6 +50,21 @@ if (!empty($search)) {
     $params['s1'] = "%$search%";
     $params['s2'] = "%$search%";
     $params['s3'] = "%$search%";
+}
+
+if (!empty($role_filter)) {
+    $conditions[] = "u.role = :role_f";
+    $params['role_f'] = $role_filter;
+}
+
+if (!empty($loc_filter)) {
+    $conditions[] = "u.location_id = :loc_f";
+    $params['loc_f'] = $loc_filter;
+}
+
+if (!empty($status_filter)) {
+    $conditions[] = "u.statut = :status_f";
+    $params['status_f'] = $status_filter;
 }
 
 $query = "SELECT u.*, l.code_location, l.nom_location
@@ -64,21 +80,25 @@ $stmt = $pdo->prepare($query);
 $stmt->execute($params);
 $users = $stmt->fetchAll();
 
+// Récupérer les rôles et sites pour les filtres
+$all_roles = $pdo->query("SELECT DISTINCT role FROM utilisateurs WHERE role IS NOT NULL AND role != '' ORDER BY role")->fetchAll(PDO::FETCH_COLUMN);
+$all_locations = $pdo->query("SELECT id, nom_location, code_location FROM locations ORDER BY nom_location")->fetchAll();
+
 require_once 'includes/header.php';
 ?>
 
 <div class="mb-3">
-    <small class="text-uppercase fw-bold text-etasi-gold" style="letter-spacing: 2px; font-size: 0.65rem;">DOMAINE 1 · RÉFÉRENTIEL</small>
+    <small class="text-uppercase fw-bold text-etasi-emerald" style="letter-spacing: 2px; font-size: 0.65rem;">DOMAINE 1 · RÉFÉRENTIEL</small>
     <div class="d-flex justify-content-between align-items-center">
         <h2 class="fw-800 text-etasi-dark mb-0">Utilisateurs et rôles</h2>
     </div>
 </div>
 
-<div class="card shadow-sm border-0 mb-4" style="border-radius: 8px; border-top: 4px solid var(--etasi-gold) !important;">
+<div class="card shadow-sm border-0 mb-4" style="border-radius: 8px; border-top: 4px solid var(--etasi-emerald) !important;">
     <div class="card-header bg-white py-2 px-3 border-bottom-0">
         <div class="d-flex justify-content-between align-items-center">
             <div class="d-flex align-items-center">
-                <span class="badge bg-warning text-dark me-2 fw-bold" style="font-size: 0.7rem; border-radius: 4px;">ENTITÉ 1-2</span>
+                <span class="badge bg-etasi-emerald text-white me-2 fw-bold" style="font-size: 0.7rem; border-radius: 4px;">ENTITÉ 1-2</span>
                 <h6 class="mb-0 fw-bold text-etasi-dark small">Gestion des utilisateurs — liste</h6>
             </div>
             <div class="d-flex align-items-center gap-2">
@@ -88,50 +108,59 @@ require_once 'includes/header.php';
     </div>
 
     <div class="card-body p-0">
-        <div class="bg-light p-2 border-top border-bottom d-flex justify-content-between align-items-center">
-            <nav aria-label="breadcrumb">
-                <ol class="breadcrumb mb-0" style="font-size: 0.75rem;">
-                    <li class="breadcrumb-item"><a href="index.php" class="text-decoration-none text-muted">Accueil</a></li>
-                    <li class="breadcrumb-item active fw-bold text-etasi-royal" aria-current="page">Utilisateurs et rôles</li>
-                </ol>
-            </nav>
+        <div class="bg-light p-2 border-top border-bottom">
+            <form method="GET" action="users.php" class="d-flex justify-content-between align-items-center w-100">
+                <nav aria-label="breadcrumb">
+                    <ol class="breadcrumb mb-0" style="font-size: 0.75rem;">
+                        <li class="breadcrumb-item"><a href="index.php" class="text-decoration-none text-muted">Accueil</a></li>
+                        <li class="breadcrumb-item active fw-bold text-etasi-royal" aria-current="page">Utilisateurs et rôles</li>
+                    </ol>
+                </nav>
 
-            <div class="d-flex gap-3 align-items-center">
-                <div class="d-flex flex-column" style="min-width: 150px;">
-                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Identifiant / nom</label>
-                    <input type="text" class="form-control form-control-sm border-0 bg-transparent p-0 fw-bold" placeholder="Rechercher..." style="font-size: 0.75rem; box-shadow: none;">
-                </div>
+                <div class="d-flex gap-3 align-items-center">
+                    <div class="d-flex flex-column" style="min-width: 150px;">
+                        <label class="text-muted mb-0" style="font-size: 0.6rem;">Identifiant / nom</label>
+                        <input type="text" name="q" class="form-control form-control-sm border-0 bg-transparent p-0 fw-bold" placeholder="Rechercher..." style="font-size: 0.75rem; box-shadow: none;" value="<?= htmlspecialchars($search) ?>">
+                    </div>
 
-                <div class="d-flex flex-column" style="min-width: 100px;">
-                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Rôle</label>
-                    <select class="form-select form-select-sm border-0 bg-transparent p-0 fw-bold" style="font-size: 0.75rem; box-shadow: none;">
-                        <option>Tous les rôles</option>
-                    </select>
-                </div>
+                    <div class="d-flex flex-column" style="min-width: 100px;">
+                        <label class="text-muted mb-0" style="font-size: 0.6rem;">Rôle</label>
+                        <select name="role" class="form-select form-select-sm border-0 bg-transparent p-0 fw-bold" style="font-size: 0.75rem; box-shadow: none;">
+                            <option value="">Tous les rôles</option>
+                            <?php foreach($all_roles as $r): ?>
+                                <option value="<?= htmlspecialchars($r) ?>" <?= $role_filter == $r ? 'selected' : '' ?>><?= htmlspecialchars($r) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
 
-                <div class="d-flex flex-column" style="min-width: 120px;">
-                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Site de rattachement</label>
-                    <select class="form-select form-select-sm border-0 bg-transparent p-0 fw-bold" style="font-size: 0.75rem; box-shadow: none;">
-                        <option>Mandiana (1000)</option>
-                    </select>
-                </div>
+                    <div class="d-flex flex-column" style="min-width: 120px;">
+                        <label class="text-muted mb-0" style="font-size: 0.6rem;">Site de rattachement</label>
+                        <select name="location_id" class="form-select form-select-sm border-0 bg-transparent p-0 fw-bold" style="font-size: 0.75rem; box-shadow: none;">
+                            <option value="">Tous les sites</option>
+                            <?php foreach($all_locations as $l): ?>
+                                <option value="<?= $l['id'] ?>" <?= $loc_filter == $l['id'] ? 'selected' : '' ?>><?= htmlspecialchars($l['nom_location']) ?> (<?= $l['code_location'] ?>)</option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
 
-                <div class="d-flex flex-column" style="min-width: 80px;">
-                    <label class="text-muted mb-0" style="font-size: 0.6rem;">Statut du compte</label>
-                    <select class="form-select form-select-sm border-0 bg-transparent p-0 fw-bold" style="font-size: 0.75rem; box-shadow: none;">
-                        <option>Actif</option>
-                        <option>Verrouillé</option>
-                    </select>
-                </div>
+                    <div class="d-flex flex-column" style="min-width: 80px;">
+                        <label class="text-muted mb-0" style="font-size: 0.6rem;">Statut du compte</label>
+                        <select name="statut" class="form-select form-select-sm border-0 bg-transparent p-0 fw-bold" style="font-size: 0.75rem; box-shadow: none;">
+                            <option value="">Tous</option>
+                            <option value="Actif" <?= $status_filter == 'Actif' ? 'selected' : '' ?>>Actif</option>
+                            <option value="Verrouillé" <?= $status_filter == 'Verrouillé' ? 'selected' : '' ?>>Verrouillé</option>
+                        </select>
+                    </div>
 
-                <div class="d-flex gap-2 ms-2">
-                    <button class="btn btn-sm btn-light border fw-bold text-dark px-3"><i class="bi bi-funnel me-1"></i> Filtre</button>
-                    <button class="btn btn-sm btn-etasi-dark fw-bold text-white px-3" data-bs-toggle="modal" data-bs-target="#modalAddUser">
-                        <i class="bi bi-plus-lg me-1"></i> Nouvel utilisateur
-                    </button>
-                    <button class="btn btn-sm btn-etasi-royal text-white fw-bold px-2">AD</button>
+                    <div class="d-flex gap-2 ms-2">
+                        <button type="submit" class="btn btn-sm btn-light border fw-bold text-dark px-3"><i class="bi bi-funnel me-1"></i> Filtre</button>
+                        <button type="button" class="btn btn-sm btn-etasi-dark fw-bold text-white px-3" data-bs-toggle="modal" data-bs-target="#modalAddUser">
+                            <i class="bi bi-plus-lg me-1"></i> Nouvel utilisateur
+                        </button>
+                        <button type="button" class="btn btn-sm btn-etasi-royal text-white fw-bold px-2">AD</button>
+                    </div>
                 </div>
-            </div>
+            </form>
         </div>
 
         <div class="table-responsive">
@@ -187,16 +216,17 @@ require_once 'includes/header.php';
     </div>
     <div class="card-footer bg-white py-2 px-3 border-top-0">
         <div class="d-flex justify-content-between align-items-center">
-            <small class="text-muted fw-semibold" style="font-size: 0.65rem;">37 utilisateurs sur le site</small>
+            <small class="text-muted fw-semibold" style="font-size: 0.65rem;"><?= count($users) ?> utilisateur(s) trouvé(s)</small>
             <small class="text-muted" style="font-size: 0.65rem;">Un compte inactif ne peut ni saisir ni valider</small>
         </div>
     </div>
 </div>
 
 <style>
-    .bg-success-subtle { background-color: #e6fffa; color: #38a169; }
-    .bg-danger-subtle { background-color: #fff5f5; color: #e53e3e; }
+    .bg-success-subtle { background-color: rgba(16, 185, 129, 0.1); color: var(--etasi-emerald); }
+    .bg-danger-subtle { background-color: rgba(244, 63, 94, 0.1); color: var(--etasi-rose); }
     .fw-800 { font-weight: 800; }
+    .text-etasi-emerald { color: var(--etasi-emerald); }
     .text-etasi-royal { color: #183A9A; }
     .btn-etasi-royal { background-color: #183A9A; }
 
