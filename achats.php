@@ -398,7 +398,7 @@ require_once 'includes/header.php';
     .bg-emerald { background-color: var(--etasi-emerald) !important; }
     .bg-rose { background-color: var(--etasi-rose) !important; }
     .bg-gold { background-color: var(--etasi-gold) !important; }
-    .bg-emerald-subtle { background-color: rgba(16, 185, 129, 0.1) !important; }
+    .bg-emerald-subtle { background-color: #fef3c7 !important; }
     .bg-rose-subtle { background-color: rgba(244, 63, 94, 0.1) !important; }
     .bg-gold-subtle { background-color: rgba(245, 158, 11, 0.1) !important; }
     .border-emerald { border-color: var(--etasi-emerald) !important; }

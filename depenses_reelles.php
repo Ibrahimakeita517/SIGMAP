@@ -88,7 +88,7 @@ if ($peak_month > 0) {
 
     $stmt_peak_po = $pdo->prepare("
         SELECT objet
-        FROM purchase_orders
+        FROM purchase_orders po
         WHERE $isolation_po AND YEAR(date_creation) = ? AND MONTH(date_creation) = ? AND statut IN ('COMMANDÉ', 'LIVRÉ')
         ORDER BY montant_total_ht DESC
         LIMIT 1

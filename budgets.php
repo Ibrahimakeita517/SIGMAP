@@ -141,7 +141,7 @@ include 'includes/header.php';
                             <h6 class="text-muted small text-uppercase fw-bold mb-1">BUDGET • EXERCICE <?= htmlspecialchars($budget['exercice_fiscal']) ?> — SITE <?= htmlspecialchars($budget['nom_location']) ?></h6>
                             <h4 class="fw-bold mb-2">Enveloppe maintenance — <?= htmlspecialchars($budget['nom_location']) ?> <?= htmlspecialchars($budget['exercice_fiscal']) ?></h4>
                             <div class="d-flex gap-2">
-                                <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">● Ouvert</span>
+                                <span class="badge budget-sand-badge rounded-pill">● Ouvert</span>
                                 <span class="badge bg-light text-dark border rounded-pill">USD</span>
                                 <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill">Révision 1 validée en juillet</span>
                             </div>
@@ -176,7 +176,7 @@ include 'includes/header.php';
                     <div class="card h-100 border-0 shadow-sm text-center p-2">
                         <div class="text-muted tiny text-uppercase fw-bold">ENGAGÉ + RÉEL</div>
                         <div class="h4 fw-bold mb-0"><?= number_format(($budget['montant_engage'] + $budget['montant_consomme'])/1000000, 2) ?> <span class="small text-muted">M$</span></div>
-                        <div class="tiny text-success fw-bold"><?= round(($budget['montant_engage'] + $budget['montant_consomme'])/$budget['montant_alloue']*100) ?>% de l'enveloppe</div>
+                        <div class="tiny budget-sand-text fw-bold"><?= round(($budget['montant_engage'] + $budget['montant_consomme'])/$budget['montant_alloue']*100) ?>% de l'enveloppe</div>
                     </div>
                 </div>
                 <div class="col-4">
@@ -225,7 +225,7 @@ include 'includes/header.php';
                         $p_percent = ($p['env'] > 0) ? ($p_total_use / $p['env']) * 100 : 0;
 
                         $tendance = 'Conforme';
-                        $color = 'success';
+                        $color = 'sand';
 
                         if ($p_percent > 95) {
                             $tendance = 'Dépassement prévu';
@@ -244,12 +244,12 @@ include 'includes/header.php';
                         <td style="width: 200px;">
                             <div class="d-flex align-items-center gap-2">
                                 <div class="progress flex-grow-1" style="height: 6px;">
-                                    <div class="progress-bar bg-<?= $color ?>" role="progressbar" style="width: <?= $p_percent ?>%"></div>
+                                    <div class="progress-bar <?= $color === 'sand' ? 'bg-budget-sand' : 'bg-' . $color ?>" role="progressbar" style="width: <?= $p_percent ?>%"></div>
                                 </div>
                             </div>
                         </td>
                         <td class="text-center">
-                            <span class="badge rounded-pill bg-<?= $color ?>-subtle text-<?= $color ?> border border-<?= $color ?>-subtle px-3">
+                            <span class="badge rounded-pill <?= $color === 'sand' ? 'budget-sand-badge' : 'bg-' . $color . '-subtle text-' . $color . ' border border-' . $color . '-subtle' ?> px-3">
                                 <?= $tendance ?>
                             </span>
                         </td>
@@ -292,23 +292,23 @@ include 'includes/header.php';
 
         foreach ($all_budgets as $b):
             $pct = ($b['montant_alloue'] > 0) ? (($b['montant_consomme'] + $b['montant_engage']) / $b['montant_alloue']) * 100 : 0;
-            $color = 'success';
+            $color = 'sand';
             if ($pct > 75) $color = 'warning';
             if ($pct > 90) $color = 'danger';
         ?>
         <div class="col-md-6 col-lg-4">
-            <div class="card border-0 shadow-sm h-100 hover-card" onclick="window.location='budgets.php?id=<?= $b['id'] ?>'" style="cursor: pointer; border-top: 4px solid var(--etasi-<?= $color === 'success' ? 'emerald' : ($color === 'warning' ? 'gold' : 'rose') ?>) !important;">
+            <div class="card border-0 shadow-sm h-100 hover-card" onclick="window.location='budgets.php?id=<?= $b['id'] ?>'" style="cursor: pointer; border-top: 4px solid var(--etasi-<?= $color === 'sand' || $color === 'warning' ? 'gold' : 'rose' ?>) !important;">
                 <div class="card-body p-4">
                     <div class="d-flex justify-content-between align-items-start mb-3">
                         <div>
                             <span class="badge bg-light text-muted border mb-2 px-2 py-1" style="font-size: 0.6rem;">EXERCICE <?= htmlspecialchars($b['exercice_fiscal']) ?></span>
                             <h5 class="fw-bold text-etasi-dark mb-1"><?= htmlspecialchars($b['nom_location']) ?></h5>
                         </div>
-                        <div class="h4 fw-800 text-<?= $color ?> mb-0"><?= round($pct) ?>%</div>
+                        <div class="h4 fw-800 <?= $color === 'sand' ? 'budget-sand-text' : 'text-' . $color ?> mb-0"><?= round($pct) ?>%</div>
                     </div>
 
                     <div class="progress mb-4" style="height: 8px; border-radius: 10px; background-color: #f1f5f9;">
-                        <div class="progress-bar bg-<?= $color === 'success' ? 'success' : ($color === 'warning' ? 'warning' : 'danger') ?>" role="progressbar" style="width: <?= $pct ?>%"></div>
+                        <div class="progress-bar <?= $color === 'sand' ? 'bg-budget-sand' : 'bg-' . $color ?>" role="progressbar" style="width: <?= $pct ?>%"></div>
                     </div>
 
                     <div class="row text-center g-0">
@@ -378,6 +378,9 @@ if ($budget_id):
     .hover-card { transition: all 0.2s ease; }
     .hover-card:hover { transform: translateY(-5px); box-shadow: 0 10px 20px rgba(0,0,0,0.08) !important; }
     .nav-tabs .nav-link:hover { color: var(--etasi-royal) !important; border-bottom: 2px solid #dee2e6 !important; }
+    .budget-sand-text { color: #a16207 !important; }
+    .bg-budget-sand { background-color: #d4a72c !important; }
+    .budget-sand-badge { background-color: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
 </style>
 
 <?php include 'includes/footer.php'; ?>

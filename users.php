@@ -223,7 +223,7 @@ require_once 'includes/header.php';
 </div>
 
 <style>
-    .bg-success-subtle { background-color: rgba(16, 185, 129, 0.1); color: var(--etasi-emerald); }
+    .bg-success-subtle { background-color: #fef3c7; color: #8a6d1d; }
     .bg-danger-subtle { background-color: rgba(244, 63, 94, 0.1); color: var(--etasi-rose); }
     .fw-800 { font-weight: 800; }
     .text-etasi-emerald { color: var(--etasi-emerald); }

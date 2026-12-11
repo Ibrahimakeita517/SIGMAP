@@ -159,7 +159,7 @@ if ($po['ids_articles_lies']) {
             <div class="section-title">Approbation Finance</div>
             <div class="sign-box">
                 <?php if (in_array($po['statut'], ['APPROUVÉ', 'COMMANDÉ', 'LIVRÉ'])): ?>
-                    <span style="color: #10b981; font-weight: bold; font-size: 18px;">VALIDÉ</span>
+                    <span style="color: #8a6d1d; font-weight: bold; font-size: 18px;">VALIDÉ</span>
                 <?php else: ?>
                     En attente
                 <?php endif; ?>

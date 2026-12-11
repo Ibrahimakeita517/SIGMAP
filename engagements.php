@@ -179,9 +179,9 @@ include 'includes/header.php';
     .text-gold { color: #d97706 !important; }
     .border-gold-subtle { border-color: rgba(245, 158, 11, 0.2) !important; }
 
-    .bg-emerald-subtle { background-color: rgba(16, 185, 129, 0.1) !important; }
-    .text-emerald { color: #059669 !important; }
-    .border-emerald-subtle { border-color: rgba(16, 185, 129, 0.2) !important; }
+    .bg-emerald-subtle { background-color: #fef3c7 !important; }
+    .text-emerald { color: #8a6d1d !important; }
+    .border-emerald-subtle { border-color: #fcd34d !important; }
 
     .bg-rose-subtle { background-color: rgba(244, 63, 94, 0.1) !important; }
     .text-rose { color: #e11d48 !important; }

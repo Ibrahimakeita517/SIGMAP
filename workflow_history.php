@@ -47,13 +47,13 @@ if ($doc_id) {
     .timeline-audit-item { position: relative; margin-bottom: 25px; }
     .timeline-audit-item::before {
         content: ''; position: absolute; left: -42px; top: 0; width: 14px; height: 14px;
-        border-radius: 50%; background: #10b981; border: 3px solid #fff; box-shadow: 0 0 0 2px #10b981;
+        border-radius: 50%; background: #d4a72c; border: 3px solid #fff; box-shadow: 0 0 0 2px #d4a72c;
     }
-    .timeline-audit-item.success::before { background: #059669; box-shadow: 0 0 0 2px #059669; }
+    .timeline-audit-item.success::before { background: #b8871c; box-shadow: 0 0 0 2px #b8871c; }
 
     .info-box-audit { background-color: #f0f7ff; border-radius: 8px; padding: 15px; border-left: 4px solid #3b82f6; font-size: 0.8rem; }
 
-    .badge-approuve { background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0; font-size: 0.65rem; padding: 4px 12px; border-radius: 4px; }
+    .badge-approuve { background-color: #fef3c7; color: #78350f; border: 1px solid #fcd34d; font-size: 0.65rem; padding: 4px 12px; border-radius: 4px; }
 </style>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -148,7 +148,7 @@ if ($doc_id) {
         </div>
 
         <div class="col-md-7">
-             <div class="section-title" style="border-left-color: #10b981;">Statut du Workflow</div>
+             <div class="section-title" style="border-left-color: #d4a72c;">Statut du Workflow</div>
              <div class="p-3 bg-light rounded small">
                  Étape actuelle : <strong><?= $audit['etape_actuelle'] ?></strong><br>
                  Date de lancement : <?= date('d/m/Y H:i', strtotime($audit['date_creation'])) ?>

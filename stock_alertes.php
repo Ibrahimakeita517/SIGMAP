@@ -189,7 +189,7 @@ require_once 'includes/header.php';
 <style>
     .bg-orange-light { background-color: #fffaf0 !important; }
     .text-etasi-royal { color: #1e40af !important; }
-    .text-etasi-emerald { color: #10b981 !important; }
+    .text-etasi-emerald { color: var(--etasi-sand) !important; }
     .form-check-input:checked { background-color: #1e293b; border-color: #1e293b; }
 </style>
 

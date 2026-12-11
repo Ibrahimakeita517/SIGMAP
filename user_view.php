@@ -194,13 +194,13 @@ require_once 'includes/header.php';
 <style>
     .fw-800 { font-weight: 800; }
     .text-etasi-royal { color: #183A9A; }
-    .bg-success-subtle { background-color: #e6fffa; color: #38a169; }
+    .bg-success-subtle { background-color: #fef3c7; color: #8a6d1d; }
     .bg-primary-subtle { background-color: #e6f0ff; color: #183A9A; }
     .bg-danger-subtle { background-color: #fff5f5; color: #e53e3e; }
-    .text-success { color: #38a169 !important; }
+    .text-success { color: #8a6d1d !important; }
     .text-primary { color: #183A9A !important; }
     .text-danger { color: #e53e3e !important; }
-    .border-success-subtle { border-color: #b2f5ea !important; }
+    .border-success-subtle { border-color: #fcd34d !important; }
     .border-primary-subtle { border-color: #c3dafe !important; }
 </style>
 

@@ -151,7 +151,7 @@ require_once 'includes/header.php';
 </div>
 
 <style>
-    .bg-success-subtle { background-color: #def7ec; }
+    .bg-success-subtle { background-color: #fef3c7; }
     .bg-danger-subtle { background-color: #fde8e8; }
     .table-hover tbody tr:hover { background-color: #f8fafc; }
     .datatable thead th {

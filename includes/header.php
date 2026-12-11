@@ -14,8 +14,9 @@
         :root {
             --etasi-dark: #0f172a;
             --etasi-gold: #f59e0b;
+            --etasi-sand: #d4a72c;
             --etasi-royal: #183A9A;
-            --etasi-emerald: #10b981;
+            --etasi-emerald: var(--etasi-sand);
             --etasi-rose: #f43f5e;
             --etasi-white: #ffffff;
             --etasi-bg: #f8fafc;
@@ -242,6 +243,66 @@
             .sidebar { width: 100%; position: relative; min-height: auto; height: auto; }
             main { margin-left: 0; width: 100%; }
             .dashboard-container { padding: 15px; }
+        }
+
+        body .text-emerald,
+        body .text-etasi-emerald,
+        body .text-success,
+        body .link-success {
+            color: #8a6d1d !important;
+        }
+
+        body .bg-emerald,
+        body .bg-etasi-emerald,
+        body .bg-success,
+        body .btn-emerald,
+        body .btn-etasi-emerald,
+        body .btn-success,
+        body .text-bg-success {
+            background-color: var(--etasi-sand) !important;
+            border-color: #c49a28 !important;
+            color: #422006 !important;
+        }
+
+        body .bg-emerald-subtle,
+        body .bg-success-subtle,
+        body .bg-etasi-emerald.bg-opacity-10,
+        body .bg-emerald.bg-opacity-10,
+        body .bg-success.bg-opacity-10,
+        body .alert-success {
+            background-color: #fef3c7 !important;
+            border-color: #fcd34d !important;
+            color: #78350f !important;
+        }
+
+        body .border-emerald,
+        body .border-etasi-emerald,
+        body .border-emerald-subtle,
+        body .border-success,
+        body .border-success-subtle {
+            border-color: #eab308 !important;
+        }
+
+        body .btn-outline-success {
+            color: #8a6d1d !important;
+            border-color: #d4a72c !important;
+        }
+
+        body .btn-outline-success:hover {
+            background-color: var(--etasi-sand) !important;
+            color: #422006 !important;
+        }
+
+        body .table-success {
+            --bs-table-bg: #fef3c7;
+            --bs-table-color: #78350f;
+            --bs-table-border-color: #fcd34d;
+            --bs-table-striped-bg: #fef9e7;
+            --bs-table-striped-color: #78350f;
+            --bs-table-active-bg: #fde68a;
+            --bs-table-active-color: #78350f;
+            --bs-table-hover-bg: #fef3c7;
+            --bs-table-hover-color: #78350f;
         }
     </style>
 </head>

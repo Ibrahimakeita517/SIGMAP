@@ -65,7 +65,7 @@ foreach($validations as $v) {
     .list-item:hover { background: #f8fafc; }
     .list-item.active { background: #f1f5f9; border-left: 4px solid #1e293b; }
 
-    .budget-tag { background: #f0fdf4; color: #16a34a; padding: 4px 10px; border-radius: 4px; font-weight: 600; font-size: 0.75rem; }
+    .budget-tag { background: #fef3c7; color: #8a6d1d; padding: 4px 10px; border-radius: 4px; font-weight: 600; font-size: 0.75rem; }
     .btn-approve { background-color: #0f172a; color: #fff; font-weight: 700; border-radius: 6px; padding: 10px 25px; }
     .btn-reject { background-color: #fff; color: #0f172a; border: 1px solid #e2e8f0; font-weight: 700; border-radius: 6px; padding: 10px 20px; }
 </style>

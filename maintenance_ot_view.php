@@ -136,7 +136,7 @@ include 'includes/header.php';
     .stat-label { font-size: 0.65rem; text-transform: uppercase; color: #64748b; font-weight: 700; }
     .timeline-item { position: relative; padding-left: 30px; margin-bottom: 15px; border-left: 2px solid #e2e8f0; }
     .timeline-item::before { content: ''; position: absolute; left: -7px; top: 0; width: 12px; height: 12px; border-radius: 50%; background: #cbd5e1; border: 2px solid #fff; }
-    .timeline-item.active::before { background: #10b981; }
+    .timeline-item.active::before { background: #d4a72c; }
     .timeline-item.pending::before { background: #f59e0b; }
     .section-title { font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: #1e293b; border-left: 3px solid #f59e0b; padding-left: 10px; margin-bottom: 15px; }
     .table-ot { font-size: 0.75rem; }
@@ -239,7 +239,7 @@ include 'includes/header.php';
 
         <!-- Suivi des Statuts -->
         <div class="col-md-8">
-            <div class="section-title" style="border-left-color: #10b981;">Suivi des statuts</div>
+            <div class="section-title" style="border-left-color: #d4a72c;">Suivi des statuts</div>
             <div class="row">
                 <div class="col-md-6">
                     <div class="timeline-item active small">

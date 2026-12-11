@@ -165,8 +165,8 @@ include 'includes/header.php';
         text-transform: none;
     }
     .badge-attente { background-color: #eff6ff; color: #3b82f6; border: 1px solid #bfdbfe; }
-    .badge-retour { background-color: #f0fdf4; color: #16a34a; border: 1px solid #bbf7d0; }
-    .badge-conso { background-color: #f0fdf4; color: #16a34a; border: 1px solid #bbf7d0; }
+    .badge-retour { background-color: #fef3c7; color: #8a6d1d; border: 1px solid #fcd34d; }
+    .badge-conso { background-color: #fef3c7; color: #8a6d1d; border: 1px solid #fcd34d; }
 
     .rule-box {
         background-color: #f0f7ff;

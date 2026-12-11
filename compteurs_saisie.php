@@ -237,7 +237,7 @@ require_once 'includes/header.php';
     .fw-800 { font-weight: 800; }
     .text-etasi-dark { color: #0f172a; }
     .text-etasi-royal { color: #183A9A; }
-    .text-etasi-emerald { color: #10b981; }
+    .text-etasi-emerald { color: var(--etasi-sand); }
     .text-etasi-rose { color: #f43f5e; }
     .btn-etasi-dark { background-color: #0f172a; }
     .border-etasi-rose-light { border-color: #fecdd3 !important; }
@@ -320,6 +320,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Chart Tendance
     const ctx = document.getElementById('tendanceChart').getContext('2d');
+    const sandColor = getComputedStyle(document.documentElement).getPropertyValue('--etasi-sand').trim();
     new Chart(ctx, {
         type: 'bar',
         data: {
@@ -328,7 +329,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 data: [420, 445, 468, 485, 512],
                 backgroundColor: (context) => {
                     const index = context.dataIndex;
-                    return index === 4 ? '#f43f5e' : '#10b981';
+                    return index === 4 ? '#f43f5e' : sandColor;
                 },
                 borderRadius: 4,
                 barThickness: 20

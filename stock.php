@@ -171,14 +171,14 @@ require_once 'includes/header.php';
 
     /* Style amélioré pour les boutons d'action */
     .btn-action-in {
-        background-color: #ecfdf5 !important;
-        color: #10b981 !important;
-        border: 1px solid #d1fae5 !important;
+        background-color: #fef3c7 !important;
+        color: #8a6d1d !important;
+        border: 1px solid #fcd34d !important;
         transition: all 0.2s;
     }
     .btn-action-in:hover {
-        background-color: #d1fae5 !important;
-        color: #059669 !important;
+        background-color: #fde68a !important;
+        color: #78350f !important;
         transform: translateY(-1px);
     }
 
@@ -567,13 +567,14 @@ function openMvtModal(id, name, type, currentLocId = '') {
     document.getElementById('mvt_art_name').innerText = name;
     if (document.getElementById('mvt_location_id')) { document.getElementById('mvt_location_id').value = currentLocId; }
     const h = document.getElementById('mvt_header'), b = document.getElementById('mvt_btn_submit'), t = document.getElementById('mvt_title');
+    const sandColor = getComputedStyle(document.documentElement).getPropertyValue('--etasi-sand').trim();
 
     if(type === 'ENTREE') {
         t.innerHTML = '<i class="bi bi-arrow-down-left-square me-2"></i> ENTRÉE EN STOCK';
-        h.style.backgroundColor = '#10b981';
-        h.className = "modal-header text-white py-3 border-0";
-        b.style.backgroundColor = '#10b981';
-        b.className = "btn w-100 fw-bold py-2 text-white shadow-sm border-0";
+        h.style.backgroundColor = sandColor;
+        h.className = "modal-header text-dark py-3 border-0";
+        b.style.backgroundColor = sandColor;
+        b.className = "btn w-100 fw-bold py-2 text-dark shadow-sm border-0";
     }
     else {
         t.innerHTML = '<i class="bi bi-arrow-up-right-square me-2"></i> SORTIE DE STOCK';

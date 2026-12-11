@@ -435,13 +435,14 @@ require_once 'includes/header.php';
 document.addEventListener('DOMContentLoaded', function() {
     // Chart Répartition
     const ctxCost = document.getElementById('costChart').getContext('2d');
+    const sandColor = getComputedStyle(document.documentElement).getPropertyValue('--etasi-sand').trim();
     new Chart(ctxCost, {
         type: 'doughnut',
         data: {
             labels: ['Pièces Stock', 'Achats Livrés'],
             datasets: [{
                 data: [<?= $total_pieces_stock ?>, <?= $total_achats_livres ?>],
-                backgroundColor: ['#10b981', '#183A9A'],
+                backgroundColor: [sandColor, '#183A9A'],
                 borderWidth: 0
             }]
         },
@@ -490,7 +491,7 @@ document.addEventListener('DOMContentLoaded', function() {
 </script>
 
 <style>
-    .bg-success-subtle { background-color: rgba(25, 135, 84, 0.1) !important; color: #198754 !important; }
+    .bg-success-subtle { background-color: #fef3c7 !important; color: #8a6d1d !important; }
     .bg-primary-subtle { background-color: rgba(13, 110, 253, 0.1) !important; color: #0d6efd !important; }
     .bg-info-subtle { background-color: rgba(13, 202, 240, 0.1) !important; color: #0dcaf0 !important; }
     .bg-warning-subtle { background-color: rgba(255, 193, 7, 0.1) !important; color: #ffc107 !important; }

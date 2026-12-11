@@ -273,7 +273,7 @@ require_once 'includes/header.php';
     .fw-800 { font-weight: 800; }
     .text-etasi-dark { color: #101114; }
     .text-etasi-royal { color: #183A9A; }
-    .bg-success-subtle { background-color: rgba(16, 185, 129, 0.1); }
+    .bg-success-subtle { background-color: #fef3c7; }
     .bg-warning-subtle { background-color: rgba(245, 158, 11, 0.1); }
     .border-etasi-emerald { border-color: var(--etasi-emerald) !important; }
     .btn-white:hover { background: #f8fafc; }
@@ -286,7 +286,7 @@ require_once 'includes/header.php';
     .fw-800 { font-weight: 800; }
     .text-etasi-dark { color: #101114; }
     .text-etasi-royal { color: #183A9A; }
-    .bg-success-subtle { background-color: rgba(16, 185, 129, 0.1); }
+    .bg-success-subtle { background-color: #fef3c7; }
     .bg-warning-subtle { background-color: rgba(245, 158, 11, 0.1); }
     .border-etasi-emerald { border-color: var(--etasi-emerald) !important; }
     .btn-white:hover { background: #f8fafc; }

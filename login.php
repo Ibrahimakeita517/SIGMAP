@@ -40,8 +40,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         :root {
             --etasi-dark: #0f172a;
             --etasi-gold: #f59e0b;
+            --etasi-sand: #d4a72c;
             --etasi-royal: #183A9A;
-            --etasi-emerald: #10b981;
+            --etasi-emerald: var(--etasi-sand);
             --bg-light: #f8fafc;
         }
 
@@ -78,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             right: -100px;
             width: 500px;
             height: 500px;
-            background: radial-gradient(circle, rgba(16, 185, 129, 0.05) 0%, transparent 70%);
+            background: radial-gradient(circle, rgba(212, 167, 44, 0.05) 0%, transparent 70%);
             border-radius: 50%;
         }
 
@@ -214,13 +215,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         .form-control:focus {
             border-color: var(--etasi-emerald);
-            box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.1);
+            box-shadow: 0 0 0 4px rgba(212, 167, 44, 0.2);
             outline: none;
         }
 
         .btn-submit {
             background-color: var(--etasi-emerald);
-            color: white;
+            color: #422006;
             border: none;
             padding: 14px;
             border-radius: 10px;
@@ -231,7 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .btn-submit:hover {
-            background-color: #059669;
+            background-color: #b8871c;
             transform: translateY(-1px);
         }
 

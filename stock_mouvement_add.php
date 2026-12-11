@@ -219,10 +219,10 @@ require_once 'includes/header.php';
 
 <style>
     .form-select, .form-control { border-radius: 6px; }
-    .bg-etasi-emerald { background-color: #10b981 !important; }
+    .bg-etasi-emerald { background-color: var(--etasi-sand) !important; }
     .bg-etasi-rose { background-color: #f43f5e !important; }
     .text-etasi-rose { color: #f43f5e !important; }
-    .badge-conforme { background-color: #d1fae5; color: #065f46; }
+    .badge-conforme { background-color: #fef3c7; color: #78350f; }
     .badge-insuffisant { background-color: #fee2e2; color: #991b1b; }
     .row-insuffisant { background-color: #fff7ed; }
 </style>

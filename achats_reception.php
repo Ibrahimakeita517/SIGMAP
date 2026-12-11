@@ -239,7 +239,7 @@ require_once 'includes/header.php';
                 <div class="col-12 mt-4 mb-5">
                     <div class="row g-3">
                         <div class="col-md-7">
-                            <div class="alert alert-success border-0 shadow-sm d-flex align-items-start gap-3 py-3" style="border-radius: 8px; background-color: #f0fdf4;">
+                            <div class="alert alert-success border-0 shadow-sm d-flex align-items-start gap-3 py-3" style="border-radius: 8px; background-color: #fef3c7;">
                                 <i class="bi bi-check2-circle fs-5 text-emerald"></i>
                                 <div style="font-size: 0.75rem;">
                                     <strong class="d-block text-emerald mb-1">Contrôles passés :</strong>
@@ -264,8 +264,8 @@ require_once 'includes/header.php';
 </div>
 
 <style>
-    .text-emerald { color: #10b981 !important; }
-    .bg-emerald { background-color: #10b981 !important; }
+    .text-emerald { color: #8a6d1d !important; }
+    .bg-emerald { background-color: var(--etasi-sand) !important; }
     .border-warning { border-color: #f59e0b !important; }
     .btn-white { background-color: #fff; color: #334155; }
     .btn-white:hover { background-color: #f8fafc; }
